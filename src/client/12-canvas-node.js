@@ -33,7 +33,6 @@ function CanvasProjectNode({
   onChangeRenamingCanvasName,
   onCommitRenameCanvasProject,
   onCancelRenameCanvasProject,
-  onReuseTaskForProject,
   onExportTaskToFolder,
   onUpdateProject,
   onSelectProject,
@@ -119,7 +118,7 @@ function CanvasProjectNode({
         },
         h(
           "div",
-          { className: "sv-node-title", style: { minWidth: 0, overflow: "hidden" } },
+          { className: "sv-node-title", style: { flex: 1, minWidth: 0, overflow: "hidden" } },
           h("span", { className: "sv-drag-grip" }, "⋮⋮"),
           h("span", { style: { fontSize: "10px", color: isSelectedProj ? "#60a5fa" : "#9ca3af", flexShrink: 0 } }, "▶"),
           renamingCanvasProjId === proj.id
@@ -153,68 +152,40 @@ function CanvasProjectNode({
                   }
                 },
                 proj.name || `视频工程 ${proj.seq}`
-              ),
-          taskMeta
-            ? h(
-                "span",
-                {
-                  className: "sv-badge",
-                  style: { color: taskMeta.color, borderColor: taskMeta.color + "55" }
-                },
-                taskMeta.label
               )
-            : null
         ),
-        h(
-          "div",
-          { style: { display: "flex", gap: "5px", alignItems: "center" } },
-          isShowingTask
-            ? h(
-                "button",
+        isShowingTask && boundTask.videoUrl
+          ? h(
+              "button",
+              {
+                className: "sv-node-download-btn",
+                type: "button",
+                title: "下载视频（默认保存到桌面，可在设置中修改位置）",
+                "aria-label": "下载视频",
+                onMouseDown: (e) => e.stopPropagation(),
+                onClick: (e) => {
+                  e.stopPropagation();
+                  onExportTaskToFolder(boundTask);
+                }
+              },
+              h(
+                "svg",
                 {
-                  className: "sv-btn sm",
-                  type: "button",
-                  onClick: () => onReuseTaskForProject(proj.id, boundTask)
+                  width: 15,
+                  height: 15,
+                  viewBox: "0 0 24 24",
+                  fill: "none",
+                  stroke: "currentColor",
+                  strokeWidth: 2,
+                  strokeLinecap: "round",
+                  strokeLinejoin: "round"
                 },
-                "载入重做"
+                h("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+                h("polyline", { points: "7 10 12 15 17 10" }),
+                h("line", { x1: 12, y1: 15, x2: 12, y2: 3 })
               )
-            : null,
-          isShowingTask && boundTask.videoUrl
-            ? h(
-                "button",
-                {
-                  className: "sv-btn sm primary",
-                  type: "button",
-                  title: "选择本机文件夹导出此视频",
-                  onClick: () => onExportTaskToFolder(boundTask)
-                },
-                "📁 导出到..."
-              )
-            : null,
-          isShowingTask && boundTask.videoUrl
-            ? h(
-                "a",
-                {
-                  className: "sv-btn sm",
-                  href: boundTask.videoUrl,
-                  download: `${boundTask.id}.mp4`,
-                  style: { textDecoration: "none" }
-                },
-                "下载 MP4"
-              )
-            : null,
-          isShowingTask
-            ? h(
-                "button",
-                {
-                  className: "sv-btn sm",
-                  type: "button",
-                  onClick: () => onUpdateProject(proj.id, { viewMode: "draft" })
-                },
-                "回到编辑"
-              )
-            : null
-        )
+            )
+          : null
       ),
 
       h(

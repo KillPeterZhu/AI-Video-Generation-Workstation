@@ -48,6 +48,8 @@ function CanvasOverlays({
   onCloseSparseConfirm,
   onConfirmSparseGenerate,
   promptEditorState,
+  skillEditorState,
+  onCloseSkillEditor,
   scenes,
   activeProject,
   onSelectProject,
@@ -188,6 +190,15 @@ function CanvasOverlays({
           onClose: onClosePromptEditor,
           onLiveChange: onLiveChangePrompt,
           onImportToCanvas: onImportPromptToCanvas
+        })
+      : null,
+
+    // Dedicated Full Skill Editor Modal (same position & size as PromptEditorModal, top-level z-index)
+    skillEditorState?.skill
+      ? h(SkillEditModal, {
+          skill: skillEditorState.skill,
+          onClose: onCloseSkillEditor,
+          onSaved: skillEditorState.onSaved
         })
       : null,
 

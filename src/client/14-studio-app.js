@@ -481,6 +481,7 @@ function VideoStudioApp() {
   const [renamingCanvasName, setRenamingCanvasName] = useState("");
   const [pendingDeleteProject, setPendingDeleteProject] = useState(null);
   const [promptEditorState, setPromptEditorState] = useState(null);
+  const [skillEditorState, setSkillEditorState] = useState(null);
   const [syncedChatDraft, setSyncedChatDraft] = useState(null);
 
   // Infinite canvas pan / zoom & draggable project nodes state
@@ -1810,65 +1811,6 @@ function VideoStudioApp() {
     }
   };
 
-  const handleReuseTaskForProject = (projectId, task, e) => {
-    if (e) e.stopPropagation();
-    if (!task) return;
-    setErrorMsg("");
-    const cleanPrompt = String(task.prompt || "").replace(/\n\[参考视角说明：[^\]]*\]\s*$/, "");
-    const restoredScenes = Array.isArray(task.scenes)
-      ? task.scenes.map((s) => s.path).filter(Boolean)
-      : [];
-    const restoredProducts = Array.isArray(task.products)
-      ? task.products
-          .filter((p) => p && p.path)
-          .map((p, idx) => ({
-            id: `restored_p_${Date.now()}_${idx}`,
-            name: p.name || `product_${idx + 1}.png`,
-            angle: p.angle || ANGLE_OPTIONS[idx % ANGLE_OPTIONS.length],
-            size: p.size || 0,
-            existingPath: p.path,
-            previewUrl: p.url
-          }))
-      : [];
-    const restoredVideos = Array.isArray(task.referenceVideos)
-      ? task.referenceVideos
-          .filter((v) => v && v.path)
-          .map((v, idx) => ({
-            id: `restored_v_${Date.now()}_${idx}`,
-            name: v.name || `video_${idx + 1}.mp4`,
-            size: v.size || 0,
-            existingPath: v.path
-          }))
-      : [];
-    const restoredAudios = Array.isArray(task.referenceAudios)
-      ? task.referenceAudios
-          .filter((a) => a && a.path)
-          .map((a, idx) => ({
-            id: `restored_a_${Date.now()}_${idx}`,
-            name: a.name || `audio_${idx + 1}.mp3`,
-            size: a.size || 0,
-            existingPath: a.path
-          }))
-      : [];
-
-    updateProject(projectId, {
-      prompt: cleanPrompt,
-      durationInput: String(task.duration || 5),
-      aspectRatio: task.aspectRatio || "16:9",
-      resolution: task.resolution || "1080p",
-      generateAudio: task.generateAudio !== false,
-      enhancePrompt: task.enhancePrompt !== false,
-      selectedScenePaths: restoredScenes,
-      productImages: restoredProducts,
-      referenceVideos: restoredVideos,
-      referenceAudios: restoredAudios,
-      viewMode: "draft"
-    });
-    setInfoMsg(
-      `已载入至当前工程：${restoredScenes.length} 场景 · ${restoredProducts.length} 产品图 · ${restoredVideos.length} 视频 · ${restoredAudios.length} 音频与原参数，可直接调整后重新生成。`
-    );
-  };
-
   const handleSaveQuickPrompts = (nextList) => {
     setQuickPrompts(nextList);
     saveQuickPrompts(nextList);
@@ -2374,7 +2316,6 @@ function VideoStudioApp() {
                   onChangeRenamingCanvasName: setRenamingCanvasName,
                   onCommitRenameCanvasProject: handleRenameCanvasProject,
                   onCancelRenameCanvasProject: () => setRenamingCanvasProjId(null),
-                  onReuseTaskForProject: handleReuseTaskForProject,
                   onExportTaskToFolder: handleExportTaskToFolder,
                   onUpdateProject: updateProject,
                   onSelectProject: (pid) => {
@@ -2461,6 +2402,7 @@ function VideoStudioApp() {
             onSelectProject: (pid) => setActiveProjectId(pid),
             onImportImagesToProject: handleImportChatImagesToProject,
             onOpenPromptEditor: (payload) => setPromptEditorState({ mode: "ai", ...payload }),
+            onOpenSkillEditor: (payload) => setSkillEditorState(payload),
             syncedChatDraft,
             onApplyPrompt: (text, targetId) => {
               const tid = targetId || activeProject.id;
@@ -2499,6 +2441,8 @@ function VideoStudioApp() {
         handleGenerateForProject(pid, { skipSparseCheck: true });
       },
       promptEditorState,
+      skillEditorState,
+      onCloseSkillEditor: () => setSkillEditorState(null),
       scenes,
       activeProject,
       onSelectProject: (pid) => setActiveProjectId(pid),

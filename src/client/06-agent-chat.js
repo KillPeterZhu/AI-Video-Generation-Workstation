@@ -118,7 +118,7 @@ function estimateTextTokens(text) {
       other += 1;
     }
   }
-  return Math.ceil(cjk * 1.35 + other * 0.35);
+  return Math.ceil(cjk * 0.72 + other * 0.28);
 }
 
 function foldAssistantTextForModel(text) {
@@ -182,12 +182,15 @@ function computeContextMetrics(msgList, activeSkillsList, pendingImagesCount = 0
     Math.max(0, Number(pendingImagesCount) || 0);
   const imageTokens = activeImageCount * CHAT_TOKENS_PER_IMAGE;
   const hasAnyContent = sentMsgCount > 0 || skillsArr.length > 0 || activeImageCount > 0;
-  const totalTokens = hasAnyContent
-    ? CHAT_BASE_SYSTEM_TOKENS + skillTokens + msgTokens + imageTokens
-    : 0;
+  const fixedTokens = hasAnyContent ? CHAT_BASE_SYSTEM_TOKENS + skillTokens : 0;
+  const conversationTokens = msgTokens + imageTokens;
+  const totalTokens = hasAnyContent ? fixedTokens + conversationTokens : 0;
+  const availableForConversation = Math.max(8000, CHAT_CONTEXT_TOKEN_BUDGET - fixedTokens);
+  const conversationRatio = conversationTokens / availableForConversation;
+  const shouldAutoCompress = conversationRatio >= CHAT_CONTEXT_AUTO_COMPRESS_RATIO;
   const percent = Math.min(100, Math.round((totalTokens / CHAT_CONTEXT_TOKEN_BUDGET) * 100));
   const level =
-    percent >= Math.round(CHAT_CONTEXT_AUTO_COMPRESS_RATIO * 100)
+    shouldAutoCompress || percent >= Math.round(CHAT_CONTEXT_AUTO_COMPRESS_RATIO * 100)
       ? "danger"
       : percent >= 60
         ? "warn"
@@ -199,6 +202,10 @@ function computeContextMetrics(msgList, activeSkillsList, pendingImagesCount = 0
     foldedCount,
     totalChars: msgChars + skillChars,
     totalTokens,
+    skillTokens,
+    conversationTokens,
+    availableForConversation,
+    shouldAutoCompress,
     activeImageCount,
     percent,
     level
@@ -277,6 +284,7 @@ function PromptChatDrawer({
   onApplyPrompt,
   onImportImagesToProject,
   onOpenPromptEditor,
+  onOpenSkillEditor,
   syncedChatDraft,
   activeNodeLabel = "视频工程 1",
   projects = [],
@@ -1003,10 +1011,9 @@ function PromptChatDrawer({
       const [provider, model] = selectedModelKey.includes("::") ? selectedModelKey.split("::") : ["", ""];
       let workingHistory = nextHistory;
 
-      // Auto-compress earlier messages into a structured 视频创作设定卡 when token budget hits 80% or message count exceeds limit
+      // Auto-compress earlier messages into a structured 视频创作设定卡 when conversation tokens hit 80% of remaining budget (decoupled from fixed Skill size) or message count exceeds limit
       const preMetrics = computeContextMetrics(workingHistory, activeSkills, 0);
-      const tokenTrigger = Math.round(CHAT_CONTEXT_TOKEN_BUDGET * CHAT_CONTEXT_AUTO_COMPRESS_RATIO);
-      if ((preMetrics.totalTokens >= tokenTrigger || workingHistory.length > CHAT_CONTEXT_LIMIT) && workingHistory.length > 4) {
+      if ((preMetrics.shouldAutoCompress || workingHistory.length > CHAT_CONTEXT_LIMIT) && workingHistory.length > 4) {
         workingHistory = await compressHistoryToSettingCard({
           targetSessionId,
           sourceHistory: workingHistory,
@@ -1902,7 +1909,7 @@ function PromptChatDrawer({
                 onClick: handleManualCompress,
                 title: compressing
                   ? "正在压缩历史对话为视频创作设定卡…"
-                  : `上下文占用 ${contextPercent}%（约 ${formatShortChars(contextTokens)} / ${formatShortChars(CHAT_CONTEXT_TOKEN_BUDGET)} tokens · ${sentMsgCount}条 · ${activeImageCount}图${foldedPromptCount > 0 ? ` · 已折叠${foldedPromptCount}条旧长提示词` : ""}${truncatedCount > 0 ? ` · 已截断${truncatedCount}条` : ""}）\n达 80% 自动压缩 · 点击可立即手动压缩为视频设定卡`
+                  : `上下文占用 ${contextPercent}%（约 ${formatShortChars(contextTokens)} / ${formatShortChars(CHAT_CONTEXT_TOKEN_BUDGET)} tokens${ctxMetrics.skillTokens > 0 ? ` · Skill ${formatShortChars(ctxMetrics.skillTokens)}` : ""} · 对话 ${formatShortChars(ctxMetrics.conversationTokens)} · ${sentMsgCount}条 · ${activeImageCount}图${foldedPromptCount > 0 ? ` · 已折叠${foldedPromptCount}条旧长提示词` : ""}${truncatedCount > 0 ? ` · 已截断${truncatedCount}条` : ""}）\n对话占剩余预算达 80% 自动压缩 · 点击可立即手动压缩为视频设定卡`
               },
               h(
                 "svg",
@@ -1959,6 +1966,11 @@ function PromptChatDrawer({
             setSkills(nextSkills);
             if (newlySavedId) {
               setActiveSkillIds((prev) => (prev.includes(newlySavedId) ? prev : [...prev, newlySavedId]));
+            }
+          },
+          onEditSkill: (sk, onSaved) => {
+            if (onOpenSkillEditor) {
+              onOpenSkillEditor({ skill: sk, onSaved });
             }
           }
         })

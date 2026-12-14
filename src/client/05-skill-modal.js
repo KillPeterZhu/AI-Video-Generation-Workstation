@@ -1,5 +1,211 @@
-function SkillManagerModal({ skills, onClose, onUpdated }) {
-  const [editingId, setEditingId] = useState("");
+function SkillEditModal({ skill, onClose, onSaved }) {
+  const [editName, setEditName] = useState(skill?.name || "");
+  const [editDesc, setEditDesc] = useState(skill?.description || "");
+  const [editContent, setEditContent] = useState(skill?.content || "");
+  const [confirmSync, setConfirmSync] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    setEditName(skill?.name || "");
+    setEditDesc(skill?.description || "");
+    setEditContent(skill?.content || "");
+    setConfirmSync(false);
+    setErr("");
+  }, [skill?.id]);
+
+  const hasChanges =
+    editName.trim() !== String(skill?.name || "").trim() ||
+    editDesc.trim() !== String(skill?.description || "").trim() ||
+    editContent.trim() !== String(skill?.content || "").trim();
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !saving) {
+        e.stopPropagation();
+        if (confirmSync) {
+          setConfirmSync(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [saving, confirmSync, onClose]);
+
+  const handleRequestSave = () => {
+    if (!skill?.id) return;
+    if (!editName.trim()) {
+      setErr("请填写必填项：Skill 名称");
+      return;
+    }
+    if (!editContent.trim()) {
+      setErr("请填写必填项：提示词模板内容");
+      return;
+    }
+    if (!hasChanges) {
+      onClose();
+      return;
+    }
+    setErr("");
+    setConfirmSync(true);
+  };
+
+  const handleConfirmSave = async () => {
+    if (!skill?.id) return;
+    setSaving(true);
+    setErr("");
+    try {
+      const res = await apiRequest(API.skills, {
+        method: "POST",
+        body: {
+          id: skill.id,
+          name: editName.trim(),
+          description: editDesc.trim(),
+          content: editContent.trim()
+        }
+      });
+      if (onSaved) onSaved(res.skills || [], res.skill?.id, editName.trim());
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      setConfirmSync(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return h(
+    "div",
+    {
+      className: "sv-modal-backdrop",
+      style: { zIndex: 10020 },
+      onClick: (e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }
+    },
+    h(
+      "div",
+      { className: "sv-modal sv-prompt-editor-modal" },
+      h(
+        "button",
+        {
+          className: "sv-icon-btn sv-modal-close-x",
+          type: "button",
+          title: "关闭（不保存）",
+          "aria-label": "关闭",
+          disabled: saving,
+          onClick: onClose
+        },
+        "×"
+      ),
+      h(
+        "div",
+        { className: "sv-modal-head" },
+        h(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+          h("strong", null, "编辑 Skill 内容"),
+          h("span", { className: "sv-badge" }, `${editContent.length} 字符`),
+          hasChanges ? h("span", { className: "sv-badge warn" }, "有未确认修改") : null
+        )
+      ),
+      h(
+        "div",
+        { className: "sv-modal-body sv-prompt-editor-body", style: { gap: "10px" } },
+        h(AutoFadeErrorBanner, { message: err, onClear: () => setErr("") }),
+        h(
+          "div",
+          { style: { display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: "10px", flexShrink: 0 } },
+          h(
+            "div",
+            { className: "sv-field", style: { marginBottom: 0 } },
+            h(
+              "div",
+              { className: "sv-label" },
+              "Skill 名称",
+              h("span", { style: { color: "#f87171", marginLeft: "4px" } }, "*必填")
+            ),
+            h("input", {
+              className: "sv-input",
+              placeholder: "请输入 Skill 名称",
+              value: editName,
+              onChange: (e) => {
+                setEditName(e.target.value);
+                if (confirmSync) setConfirmSync(false);
+              }
+            })
+          ),
+          h(
+            "div",
+            { className: "sv-field", style: { marginBottom: 0 } },
+            h("div", { className: "sv-label" }, "简短说明（可选）"),
+            h("input", {
+              className: "sv-input",
+              placeholder: "一句话说明该 Skill 的适用场景",
+              value: editDesc,
+              onChange: (e) => {
+                setEditDesc(e.target.value);
+                if (confirmSync) setConfirmSync(false);
+              }
+            })
+          )
+        ),
+        h(
+          "div",
+          { style: { display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 } },
+          h(
+            "div",
+            { className: "sv-label", style: { flexShrink: 0 } },
+            "Skill 规则 / 提示词模板内容",
+            h("span", { style: { color: "#f87171", marginLeft: "4px" } }, "*必填")
+          ),
+          h("textarea", {
+            className: "sv-prompt-editor-textarea",
+            placeholder: "在此总览并精细修改 Skill 规则或提示词模板内容...",
+            value: editContent,
+            onChange: (e) => {
+              setEditContent(e.target.value);
+              if (confirmSync) setConfirmSync(false);
+            }
+          })
+        )
+      ),
+      h(
+        "div",
+        { className: "sv-modal-foot" },
+        confirmSync
+          ? h(
+              "span",
+              { style: { fontSize: "12px", color: "#fbbf24", fontWeight: 500 } },
+              `确认将本次修改同步覆盖到原 Skill「${editName.trim() || skill?.name || ""}」吗？`
+            )
+          : h(
+              "span",
+              { style: { fontSize: "12px", color: "var(--sv-muted)" } },
+              "仅在确认保存后才同步到原 Skill，取消或关闭将放弃修改"
+            ),
+        confirmSync
+          ? h(
+              "div",
+              { style: { display: "flex", gap: "8px", flexShrink: 0 } },
+              h("button", { className: "sv-btn", type: "button", disabled: saving, onClick: () => setConfirmSync(false) }, "返回修改"),
+              h("button", { className: "sv-btn primary", type: "button", disabled: saving, onClick: handleConfirmSave }, saving ? "同步中..." : "确认同步")
+            )
+          : h(
+              "div",
+              { style: { display: "flex", gap: "8px", flexShrink: 0 } },
+              h("button", { className: "sv-btn", type: "button", disabled: saving, onClick: onClose }, "取消"),
+              h("button", { className: "sv-btn primary", type: "button", disabled: saving, onClick: handleRequestSave }, "保存修改")
+            )
+      )
+    )
+  );
+}
+
+function SkillManagerModal({ skills, onClose, onUpdated, onEditSkill }) {
+  // 新建表单状态（现有窗口仅用于新建和导入）
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [content, setContent] = useState("");
@@ -14,19 +220,10 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
     return () => clearTimeout(t);
   }, [okMsg]);
 
-  const startCreate = () => {
-    setEditingId("");
+  const resetCreateForm = () => {
     setName("");
     setDescription("");
     setContent("");
-    setErr("");
-  };
-
-  const startEdit = (skill) => {
-    setEditingId(skill.id);
-    setName(skill.name || "");
-    setDescription(skill.description || "");
-    setContent(skill.content || "");
     setErr("");
   };
 
@@ -79,7 +276,7 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
     }
   };
 
-  const handleSave = async () => {
+  const handleCreate = async () => {
     if (!name.trim()) {
       setErr("请填写必填项：Skill 名称");
       return;
@@ -95,15 +292,14 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
       const res = await apiRequest(API.skills, {
         method: "POST",
         body: {
-          id: editingId || undefined,
           name: name.trim(),
           description: description.trim(),
           content: content.trim()
         }
       });
       onUpdated(res.skills || [], res.skill?.id);
-      setOkMsg(editingId ? `已保存修改：${name.trim()}` : `已手动创建 Skill：${name.trim()}`);
-      startCreate();
+      setOkMsg(`已手动创建 Skill：${name.trim()}`);
+      resetCreateForm();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -117,7 +313,6 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
     try {
       const res = await apiRequest(API.deleteSkill, { method: "POST", body: { id } });
       onUpdated(res.skills || []);
-      if (editingId === id) startCreate();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -134,10 +329,7 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
       h(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" } },
-        h("h3", { className: "sv-modal-title", style: { margin: 0 } }, "视频提示词 Skill 管理"),
-        editingId
-          ? h("button", { className: "sv-btn sm", type: "button", onClick: startCreate }, "+ 新建 Skill")
-          : null
+        h("h3", { className: "sv-modal-title", style: { margin: 0 } }, "视频提示词 Skill 管理")
       ),
       h("input", {
         ref: fileInputRef,
@@ -174,7 +366,7 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
         h(
           "div",
           { className: "sv-label" },
-          editingId ? "编辑 Skill 名称" : "Skill 名称",
+          "Skill 名称",
           h("span", { style: { color: "#f87171", marginLeft: "4px" } }, "*必填")
         ),
         h("input", {
@@ -216,16 +408,15 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
       h(
         "div",
         { style: { display: "flex", justifyContent: "flex-end", gap: "8px", marginBottom: "14px" } },
-        editingId ? h("button", { className: "sv-btn", type: "button", onClick: startCreate }, "取消编辑") : null,
         h(
           "button",
           {
             className: "sv-btn",
             type: "button",
             disabled: saving,
-            onClick: handleSave
+            onClick: handleCreate
           },
-          saving ? "保存中..." : (editingId ? "保存修改" : "手动创建 Skill")
+          saving ? "保存中..." : "手动创建 Skill"
         ),
         h(
           "button",
@@ -248,17 +439,32 @@ function SkillManagerModal({ skills, onClose, onUpdated }) {
             skills.map((sk) =>
               h(
                 "div",
-                { key: sk.id, className: `sv-skill-item ${editingId === sk.id ? "editing" : ""}` },
+                { key: sk.id, className: "sv-skill-item" },
                 h(
                   "div",
                   { style: { minWidth: 0, flex: 1 } },
-                  h("div", { style: { fontWeight: 600, fontSize: "12px" } }, sk.name),
-                  sk.description ? h("div", { style: { fontSize: "11px", color: "var(--sv-muted)", marginTop: "2px" } }, sk.description) : null
+                  h("div", { className: "sv-skill-item-name", title: sk.name }, sk.name),
+                  sk.description ? h("div", { className: "sv-skill-item-desc", title: sk.description }, sk.description) : null
                 ),
                 h(
                   "div",
                   { style: { display: "flex", gap: "4px", flexShrink: 0 } },
-                  h("button", { className: "sv-btn sm", type: "button", onClick: () => startEdit(sk) }, "编辑"),
+                  h(
+                    "button",
+                    {
+                      className: "sv-btn sm",
+                      type: "button",
+                      onClick: () => {
+                        if (onEditSkill) {
+                          onEditSkill(sk, (nextSkills, savedId, savedName) => {
+                            onUpdated(nextSkills, savedId);
+                            if (savedName) setOkMsg(`已保存修改：${savedName}`);
+                          });
+                        }
+                      }
+                    },
+                    "编辑"
+                  ),
                   h("button", { className: "sv-btn sm danger", type: "button", disabled: saving, onClick: () => handleDelete(sk.id) }, "删除")
                 )
               )

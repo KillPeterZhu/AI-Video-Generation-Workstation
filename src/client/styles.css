@@ -431,7 +431,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 210px;
+  max-height: 180px;
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: thin;
@@ -452,17 +452,29 @@
 }
 .sv-skill-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--sv-border);
   background: var(--sv-surface-2);
+  flex-shrink: 0;
 }
-.sv-skill-item.editing {
-  border-color: var(--sv-accent);
-  background: rgba(79, 140, 255, 0.1);
+.sv-skill-item-name {
+  font-weight: 600;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-skill-item-desc {
+  font-size: 11px;
+  color: var(--sv-muted);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ====== Canvas Node Studio Upgrade Layout ====== */
@@ -758,6 +770,26 @@
   font-size: 12px;
   font-weight: 600;
   color: #cbd5e1;
+}
+.sv-node-download-btn {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.sv-node-download-btn:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #ffffff;
 }
 .sv-node-frame-row {
   position: relative;
