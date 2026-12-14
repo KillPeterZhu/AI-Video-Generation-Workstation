@@ -19,7 +19,7 @@ function VideoStudioApp() {
     aspectRatio: "9:16",
     resolution: cfg?.defaultResolution || "1080p",
     generateAudio: cfg?.defaultGenerateAudio !== false,
-    enhancePrompt: cfg?.defaultEnhancePrompt !== false,
+    enhancePrompt: false,
     taskId: null,
     viewMode: "draft",
     submitting: false
@@ -73,7 +73,7 @@ function VideoStudioApp() {
               aspectRatio: typeof p?.aspectRatio === "string" && p.aspectRatio ? p.aspectRatio : "9:16",
               resolution: typeof p?.resolution === "string" && p.resolution ? p.resolution : "1080p",
               generateAudio: p?.generateAudio !== false,
-              enhancePrompt: p?.enhancePrompt !== false,
+              enhancePrompt: p?.enhancePrompt === true,
               taskId: typeof p?.taskId === "string" && p.taskId ? p.taskId : null,
               viewMode: p?.viewMode === "task" && p?.taskId ? "task" : "draft",
               submitting: false
@@ -221,7 +221,7 @@ function VideoStudioApp() {
             aspectRatio: typeof p?.aspectRatio === "string" && p.aspectRatio ? p.aspectRatio : "9:16",
             resolution: typeof p?.resolution === "string" && p.resolution ? p.resolution : (config?.defaultResolution || "1080p"),
             generateAudio: p?.generateAudio !== false,
-            enhancePrompt: p?.enhancePrompt !== false,
+            enhancePrompt: p?.enhancePrompt === true,
             taskId: typeof p?.taskId === "string" && p.taskId ? p.taskId : null,
             viewMode: p?.viewMode === "task" && p?.taskId ? "task" : "draft",
             submitting: false
@@ -1131,7 +1131,7 @@ function VideoStudioApp() {
               model: data.model || p.model || "magi-2",
               resolution: data.defaultResolution || p.resolution || "1080p",
               generateAudio: data.defaultGenerateAudio !== false,
-              enhancePrompt: data.defaultEnhancePrompt !== false
+              enhancePrompt: p.enhancePrompt === true
             }
           : p
       )
