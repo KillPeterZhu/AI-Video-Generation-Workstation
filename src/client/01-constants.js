@@ -31,6 +31,7 @@ const API = {
   chatModels: "api/dsh-sandai-video/chat/models",
   chat: "api/dsh-sandai-video/chat",
   chatCompress: "api/dsh-sandai-video/chat/compress",
+  chatSessions: "api/dsh-sandai-video/chat/sessions",
   chatImages: "api/dsh-sandai-video/chat/images",
   deleteChatImage: "api/dsh-sandai-video/chat/images/delete",
   videoCache: "api/dsh-sandai-video/video-cache",

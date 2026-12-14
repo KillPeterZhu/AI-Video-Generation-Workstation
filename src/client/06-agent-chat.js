@@ -48,24 +48,34 @@ function getWorkspaceChatSessionsKey(workspaceId) {
   return wid ? `${CHAT_SESSIONS_KEY}:${wid}` : CHAT_SESSIONS_KEY;
 }
 
-function loadInitialSessions(workspaceId = "") {
+function normalizeLoadedSessions(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  return rawList.slice(0, MAX_CHAT_SESSIONS).map((s, idx) => ({
+    id: s.id || `sess_${Math.random().toString(36).slice(2, 8)}`,
+    title: s.title || deriveSessionTitle(s.messages),
+    customTitle: Boolean(s.customTitle),
+    createdAt: Number(s.createdAt) || Number(s.updatedAt) || (Date.now() - idx * 1000),
+    updatedAt: Number(s.updatedAt) || Date.now(),
+    messages: Array.isArray(s.messages) ? s.messages.slice(-80) : []
+  }));
+}
+
+function loadLegacyLocalSessions(workspaceId = "") {
   const storageKey = getWorkspaceChatSessionsKey(workspaceId);
   try {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.slice(0, MAX_CHAT_SESSIONS).map((s, idx) => ({
-          id: s.id || `sess_${Math.random().toString(36).slice(2, 8)}`,
-          title: s.title || deriveSessionTitle(s.messages),
-          customTitle: Boolean(s.customTitle),
-          createdAt: Number(s.createdAt) || Number(s.updatedAt) || (Date.now() - idx * 1000),
-          updatedAt: Number(s.updatedAt) || Date.now(),
-          messages: Array.isArray(s.messages) ? s.messages.slice(-40) : []
-        }));
-      }
+      const list = normalizeLoadedSessions(parsed);
+      if (list.length > 0) return list;
     }
   } catch {}
+  return [];
+}
+
+function loadInitialSessions(workspaceId = "") {
+  const fromLocal = loadLegacyLocalSessions(workspaceId);
+  if (fromLocal.length > 0) return fromLocal;
   if (!workspaceId) {
     // Migrate legacy single-session history if present
     const legacy = loadSavedChatMessages();
@@ -84,7 +94,7 @@ function loadInitialSessions(workspaceId = "") {
 }
 
 function compactMessagesForStorage(messages) {
-  return (messages || []).slice(-40).map((m) => ({
+  return (messages || []).slice(-80).map((m) => ({
     ...m,
     images: Array.isArray(m.images)
       ? m.images.map((im) => ({
@@ -597,7 +607,7 @@ function PromptChatDrawer({
   const cleanupUnreferencedAgentCache = useCallback((candidatePaths, nextSessions, nextPending, nextEditing) => {
     const raw = (Array.isArray(candidatePaths) ? candidatePaths : [])
       .map((p) => (typeof p === "string" ? p.trim() : ""))
-      .filter((p) => p && /[\\/]agent_cache[\\/]/i.test(p));
+      .filter((p) => p && /[\\/](agent_chat|agent_cache)[\\/]/i.test(p));
     if (raw.length === 0) return;
     const activeRefs = new Set();
     const collect = (imgs) => {
@@ -705,16 +715,115 @@ function PromptChatDrawer({
       .catch(() => {});
   }, []);
 
+  const sessionsHydratedRef = useRef(!workspaceId);
+  const sessionsSaveTimerRef = useRef(null);
+  const pendingSessionsPayloadRef = useRef(null);
+
   useEffect(() => {
-    try {
-      const compactSessions = sessions.slice(0, MAX_CHAT_SESSIONS).map((s) => ({
-        ...s,
-        messages: compactMessagesForStorage(s.messages)
-      }));
-      localStorage.setItem(getWorkspaceChatSessionsKey(workspaceId), JSON.stringify(compactSessions));
-    } catch {}
+    if (!workspaceId) {
+      sessionsHydratedRef.current = true;
+      return;
+    }
+    let cancelled = false;
+    sessionsHydratedRef.current = false;
+    apiRequest(`${API.chatSessions}?workspaceId=${encodeURIComponent(workspaceId)}`)
+      .then((data) => {
+        if (cancelled) return;
+        const diskSessions = normalizeLoadedSessions(data?.sessions);
+        if (diskSessions.length > 0) {
+          setSessions(diskSessions);
+          const nextActive =
+            data?.activeSessionId && diskSessions.some((s) => s.id === data.activeSessionId)
+              ? data.activeSessionId
+              : diskSessions[0].id;
+          setActiveSessionId(nextActive);
+          try {
+            localStorage.removeItem(getWorkspaceChatSessionsKey(workspaceId));
+          } catch {}
+          sessionsHydratedRef.current = true;
+          return;
+        }
+        // One-time seamless migration from legacy localStorage if present
+        const legacyLocal = loadLegacyLocalSessions(workspaceId);
+        const hasLegacyContent = legacyLocal.some((s) => (s.messages || []).length > 0);
+        if (hasLegacyContent) {
+          const compactLegacy = legacyLocal.slice(0, MAX_CHAT_SESSIONS).map((s) => ({
+            ...s,
+            messages: compactMessagesForStorage(s.messages)
+          }));
+          setSessions(compactLegacy);
+          setActiveSessionId(compactLegacy[0].id);
+          apiRequest(API.chatSessions, {
+            method: "POST",
+            body: {
+              workspaceId,
+              sessions: compactLegacy,
+              activeSessionId: compactLegacy[0].id
+            }
+          })
+            .then(() => {
+              try {
+                localStorage.removeItem(getWorkspaceChatSessionsKey(workspaceId));
+              } catch {}
+            })
+            .catch(() => {});
+        } else {
+          const fresh = [createEmptySession("新会话 1")];
+          setSessions(fresh);
+          setActiveSessionId(fresh[0].id);
+        }
+        sessionsHydratedRef.current = true;
+      })
+      .catch(() => {
+        if (!cancelled) sessionsHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const compactSessions = sessions.slice(0, MAX_CHAT_SESSIONS).map((s) => ({
+      ...s,
+      messages: compactMessagesForStorage(s.messages)
+    }));
+    if (workspaceId) {
+      if (sessionsHydratedRef.current) {
+        pendingSessionsPayloadRef.current = {
+          workspaceId,
+          sessions: compactSessions,
+          activeSessionId
+        };
+        if (sessionsSaveTimerRef.current) clearTimeout(sessionsSaveTimerRef.current);
+        sessionsSaveTimerRef.current = setTimeout(() => {
+          sessionsSaveTimerRef.current = null;
+          const payload = pendingSessionsPayloadRef.current;
+          pendingSessionsPayloadRef.current = null;
+          if (!payload) return;
+          apiRequest(API.chatSessions, { method: "POST", body: payload }).catch(() => {});
+        }, 260);
+      }
+    } else {
+      try {
+        localStorage.setItem(getWorkspaceChatSessionsKey(""), JSON.stringify(compactSessions));
+      } catch {}
+    }
     listEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [sessions, activeSessionId, sending, workspaceId]);
+
+  useEffect(() => {
+    return () => {
+      if (sessionsSaveTimerRef.current) {
+        clearTimeout(sessionsSaveTimerRef.current);
+        sessionsSaveTimerRef.current = null;
+      }
+      const payload = pendingSessionsPayloadRef.current;
+      pendingSessionsPayloadRef.current = null;
+      if (payload && payload.workspaceId) {
+        apiRequest(API.chatSessions, { method: "POST", body: payload }).catch(() => {});
+      }
+    };
+  }, []);
 
   useEffect(() => {
     try {
