@@ -319,6 +319,27 @@ function PromptChatDrawer({
   const [draggingChat, setDraggingChat] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [streamingReply, setStreamingReply] = useState(null);
+  const chatAbortRef = useRef(null);
+
+  const stopGeneration = useCallback(() => {
+    if (chatAbortRef.current) {
+      try {
+        chatAbortRef.current.abort();
+      } catch {}
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (chatAbortRef.current) {
+        try {
+          chatAbortRef.current.abort();
+        } catch {}
+        chatAbortRef.current = null;
+      }
+    };
+  }, []);
   const [compressing, setCompressing] = useState(false);
   useEffect(() => {
     if (typeof onSendingChange === "function") onSendingChange(sending);
@@ -1115,6 +1136,13 @@ function PromptChatDrawer({
     const nextHistory = [...baseHistory, userMsg];
     updateSessionMessages(targetSessionId, nextHistory);
     setSending(true);
+    setStreamingReply({ sessionId: targetSessionId, text: "", modelLabel: "" });
+
+    const abortController = new AbortController();
+    chatAbortRef.current = abortController;
+    let accText = "";
+    let finalModelLabel = "";
+    let donePayload = null;
 
     try {
       const [provider, model] = selectedModelKey.includes("::") ? selectedModelKey.split("::") : ["", ""];
@@ -1131,6 +1159,7 @@ function PromptChatDrawer({
           model
         });
       }
+      if (abortController.signal.aborted) return;
 
       const { prepared: windowed } = prepareMessagesForModel(workingHistory);
       // Only attach raw images for the latest 2 user turns to avoid bloating context & 30MB payload
@@ -1140,38 +1169,139 @@ function PromptChatDrawer({
           .slice(-2)
           .map((m) => m.id)
       );
-      const res = await apiRequest(API.chat, {
+      const reqBody = {
+        provider,
+        model,
+        stream: true,
+        skillIds: activeSkillIds,
+        messages: windowed.map((m) => ({
+          role: m.isSummary || m.role === "summary" ? "summary" : m.role,
+          isSummary: Boolean(m.isSummary || m.role === "summary"),
+          text: m.text,
+          images:
+            m.role === "user" && recentUserIdsWithImages.has(m.id) && Array.isArray(m.images)
+              ? m.images
+                  .filter((im) => im.dataUrl || im.existingPath)
+                  .map((im) => ({ name: im.name, dataUrl: im.dataUrl, existingPath: im.existingPath }))
+              : undefined
+        })),
+        contextInfo: {}
+      };
+
+      const response = await fetch(API.chat, {
         method: "POST",
-        body: {
-          provider,
-          model,
-          skillIds: activeSkillIds,
-          messages: windowed.map((m) => ({
-            role: m.isSummary || m.role === "summary" ? "summary" : m.role,
-            isSummary: Boolean(m.isSummary || m.role === "summary"),
-            text: m.text,
-            images:
-              m.role === "user" && recentUserIdsWithImages.has(m.id) && Array.isArray(m.images)
-                ? m.images
-                    .filter((im) => im.dataUrl || im.existingPath)
-                    .map((im) => ({ name: im.name, dataUrl: im.dataUrl, existingPath: im.existingPath }))
-                : undefined
-          })),
-          contextInfo: {}
-        }
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(reqBody),
+        signal: abortController.signal
       });
-      updateSessionMessages(targetSessionId, (prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: "assistant",
-          text: formatStructuredPrompt(res.reply),
-          modelLabel: res.provider && res.model ? `${res.provider}/${res.model}` : ""
+
+      const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+      if (!response.ok) {
+        let errData = null;
+        try {
+          errData = await response.json();
+        } catch {}
+        throw new Error(errData?.error || `HTTP ${response.status}`);
+      }
+
+      if (contentType.includes("text/event-stream") && response.body && typeof response.body.getReader === "function") {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        const handleSseBlock = (rawBlock) => {
+          const dataLines = rawBlock
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trim());
+          if (dataLines.length === 0) return;
+          const jsonStr = dataLines.join("\n");
+          if (!jsonStr || jsonStr === "[DONE]") return;
+          let ev = null;
+          try {
+            ev = JSON.parse(jsonStr);
+          } catch {
+            return;
+          }
+          if (!ev || typeof ev !== "object") return;
+          if (ev.type === "meta") {
+            finalModelLabel = ev.provider && ev.model ? `${ev.provider}/${ev.model}` : finalModelLabel;
+            setStreamingReply((prev) =>
+              prev && prev.sessionId === targetSessionId ? { ...prev, modelLabel: finalModelLabel } : prev
+            );
+          } else if (ev.type === "delta" && typeof ev.text === "string" && ev.text) {
+            accText += ev.text;
+            setStreamingReply({ sessionId: targetSessionId, text: accText, modelLabel: finalModelLabel });
+            listEndRef.current?.scrollIntoView({ behavior: "auto" });
+          } else if (ev.type === "done") {
+            donePayload = ev;
+            if (ev.provider && ev.model) finalModelLabel = `${ev.provider}/${ev.model}`;
+          } else if (ev.type === "error") {
+            throw new Error(ev.error || "模型调用失败");
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (value) {
+            buffer += decoder.decode(value, { stream: !done });
+            const parts = buffer.split(/\r?\n\r?\n/);
+            buffer = parts.pop() || "";
+            for (const part of parts) {
+              if (part.trim()) handleSseBlock(part);
+            }
+          }
+          if (done) {
+            if (buffer.trim()) handleSseBlock(buffer);
+            break;
+          }
         }
-      ]);
+      } else {
+        // Fallback for non-streaming JSON backend (e.g., before DSH Desktop restart)
+        const data = await response.json();
+        donePayload = data;
+        if (data?.provider && data?.model) finalModelLabel = `${data.provider}/${data.model}`;
+      }
+
+      const finalText =
+        typeof donePayload?.reply === "string" && donePayload.reply.trim()
+          ? donePayload.reply
+          : accText.trim();
+
+      if (finalText) {
+        updateSessionMessages(targetSessionId, (prev) => [
+          ...prev,
+          {
+            id: `a_${Date.now()}`,
+            role: "assistant",
+            text: formatStructuredPrompt(finalText),
+            modelLabel: finalModelLabel
+          }
+        ]);
+      }
     } catch (e) {
-      setChatErr(e instanceof Error ? e.message : String(e));
+      const isAborted =
+        abortController.signal.aborted ||
+        (e && typeof e === "object" && (e.name === "AbortError" || e.code === 20));
+      if (isAborted) {
+        if (accText.trim()) {
+          updateSessionMessages(targetSessionId, (prev) => [
+            ...prev,
+            {
+              id: `a_${Date.now()}`,
+              role: "assistant",
+              text: `${formatStructuredPrompt(accText.trim())}\n\n[已手动停止生成]`,
+              modelLabel: finalModelLabel
+            }
+          ]);
+        }
+      } else {
+        setChatErr(e instanceof Error ? e.message : String(e));
+      }
     } finally {
+      if (chatAbortRef.current === abortController) {
+        chatAbortRef.current = null;
+      }
+      setStreamingReply(null);
       setCompressing(false);
       setSending(false);
     }
@@ -1740,13 +1870,32 @@ function PromptChatDrawer({
                 )
           ),
       sending
-        ? h(
-            "div",
-            { className: "sv-chat-bubble assistant", style: { color: "var(--sv-muted)" } },
-            compressing
-              ? "上下文已超出上限，正在自动压缩早期对话..."
-              : "正在调用 DeepSeek Harness 模型识图与撰写提示词..."
-          )
+        ? streamingReply && streamingReply.sessionId === currentSession?.id && streamingReply.text
+          ? h(
+              "div",
+              { className: "sv-chat-bubble assistant" },
+              h(
+                "div",
+                { className: "sv-chat-text" },
+                streamingReply.text,
+                h("span", { className: "sv-stream-cursor", "aria-hidden": "true" })
+              ),
+              h(
+                "div",
+                { className: "sv-chat-bubble-actions", style: { color: "var(--sv-muted)", fontSize: "11px" } },
+                h("span", null, "正在流式生成中…"),
+                streamingReply.modelLabel
+                  ? h("span", { style: { marginLeft: "auto", fontSize: "10px", color: "var(--sv-muted)" } }, streamingReply.modelLabel)
+                  : null
+              )
+            )
+          : h(
+              "div",
+              { className: "sv-chat-bubble assistant", style: { color: "var(--sv-muted)" } },
+              compressing
+                ? "上下文已超出上限，正在自动压缩早期对话..."
+                : "正在调用 DeepSeek Harness 模型识图与撰写提示词..."
+            )
         : null,
       chatErr
         ? h(
@@ -2053,17 +2202,28 @@ function PromptChatDrawer({
                 )
               : null
           ),
-          h(
-            "button",
-            {
-              className: "sv-agent-send-btn",
-              type: "button",
-              disabled: sending || (!input.trim() && pendingImages.length === 0),
-              title: "发送 (Enter)",
-              onClick: () => sendText()
-            },
-            sending ? "…" : "↑"
-          )
+          sending
+            ? h(
+                "button",
+                {
+                  className: "sv-agent-send-btn stopping",
+                  type: "button",
+                  title: "停止生成",
+                  onClick: stopGeneration
+                },
+                "■"
+              )
+            : h(
+                "button",
+                {
+                  className: "sv-agent-send-btn",
+                  type: "button",
+                  disabled: !input.trim() && pendingImages.length === 0,
+                  title: "发送 (Enter)",
+                  onClick: () => sendText()
+                },
+                "↑"
+              )
         )
       )
     ),
