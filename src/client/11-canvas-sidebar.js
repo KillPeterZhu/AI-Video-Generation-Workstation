@@ -13,6 +13,13 @@ function CanvasSidebarRail({
   onRefresh,
   onOpenSettings
 }) {
+  const preventFocus = (e) => {
+    e.preventDefault();
+  };
+  const wrapClick = (fn) => (e) => {
+    try { e.currentTarget.blur(); } catch {}
+    if (typeof fn === "function") fn(e);
+  };
   return h(
     "aside",
     { className: "sv-rail" },
@@ -23,9 +30,11 @@ function CanvasSidebarRail({
         "button",
         {
           type: "button",
+          tabIndex: -1,
           className: "sv-rail-btn",
           title: "返回首页工程列表",
-          onClick: onBackToHome
+          onMouseDown: preventFocus,
+          onClick: wrapClick(onBackToHome)
         },
         h("span", { style: { fontSize: "16px" } }, "⌂"),
         h("span", null, "首页")
@@ -34,9 +43,11 @@ function CanvasSidebarRail({
         "button",
         {
           type: "button",
+          tabIndex: -1,
           className: `sv-rail-btn ${leftDrawer === "assets" ? "active" : ""}`,
           title: "管理当前独立工程的素材库（图片/视频/音频）",
-          onClick: onToggleAssetsDrawer
+          onMouseDown: preventFocus,
+          onClick: wrapClick(onToggleAssetsDrawer)
         },
         h("span", { style: { fontSize: "16px" } }, "◫"),
         h("span", null, "素材库")
@@ -45,9 +56,11 @@ function CanvasSidebarRail({
         "button",
         {
           type: "button",
+          tabIndex: -1,
           className: "sv-rail-btn",
           title: `创建新的视频工程（Ctrl+S，当前 ${projectsCount}/${MAX_CANVAS_PROJECTS}）`,
-          onClick: onAddProjectNode
+          onMouseDown: preventFocus,
+          onClick: wrapClick(onAddProjectNode)
         },
         h("span", { style: { fontSize: "16px" } }, "＋"),
         h("span", null, "创建工程")
@@ -61,9 +74,11 @@ function CanvasSidebarRail({
         "button",
         {
           type: "button",
+          tabIndex: -1,
           className: "sv-rail-btn",
           title: "一键回到当前选中工程位置 (快捷键 Home)",
-          onClick: onFocusActiveProject
+          onMouseDown: preventFocus,
+          onClick: wrapClick(onFocusActiveProject)
         },
         h("span", { style: { fontSize: "15px" } }, "⌖"),
         h("span", null, "回工程")
@@ -72,9 +87,11 @@ function CanvasSidebarRail({
         "button",
         {
           type: "button",
+          tabIndex: -1,
           className: "sv-rail-btn",
           title: "刷新本地任务状态",
-          onClick: onRefresh
+          onMouseDown: preventFocus,
+          onClick: wrapClick(onRefresh)
         },
         h("span", { style: { fontSize: "14px" } }, "↻"),
         h("span", null, "刷新")
@@ -83,9 +100,11 @@ function CanvasSidebarRail({
         "button",
         {
           type: "button",
+          tabIndex: -1,
           className: "sv-rail-btn",
           title: "配置 API 密钥与输出目录",
-          onClick: onOpenSettings
+          onMouseDown: preventFocus,
+          onClick: wrapClick(onOpenSettings)
         },
         h("span", { style: { fontSize: "16px" } }, "⚙"),
         h("span", null, "设置"),

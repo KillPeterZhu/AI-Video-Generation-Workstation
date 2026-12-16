@@ -194,35 +194,34 @@ function isTaskInProgress(task) {
   return s !== "succeeded" && s !== "failed" && s !== "canceled" && s !== "cancelled";
 }
 
-const MAX_CANVAS_PROJECTS = 10;
-const NODE_SPACING_X = 760;
-const QUICK_PROMPTS_STORAGE_KEY = "dsh-sandai-video-quick-prompts-v1";
-
-function loadQuickPrompts() {
-  try {
-    const raw = localStorage.getItem(QUICK_PROMPTS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (x) =>
-            x &&
-            typeof x.text === "string" &&
-            x.text.trim() &&
-            !(typeof x.id === "string" && x.id.startsWith("qp_builtin_"))
-        );
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return [];
+function isProjectInputInsufficient(proj) {
+  const cleanPrompt = String(proj?.prompt || "").trim();
+  const hasText = cleanPrompt.length > 0;
+  const totalImages = (proj?.selectedScenePaths?.length || 0) + (proj?.productImages?.length || 0);
+  const totalVideos = proj?.referenceVideos?.length || 0;
+  const totalAudios = proj?.referenceAudios?.length || 0;
+  const totalAllMedia = totalImages + totalVideos + totalAudios;
+  if (!hasText && totalAllMedia === 0) return true;
+  if (!hasText && totalImages === 1 && totalVideos === 0 && totalAudios === 0) return true;
+  return false;
 }
 
-function saveQuickPrompts(list) {
-  try {
-    localStorage.setItem(QUICK_PROMPTS_STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // ignore
-  }
+const MAX_CANVAS_PROJECTS = 10;
+const NODE_SPACING_X = 760;
+
+function sortSkillsList(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list].sort((a, b) => {
+    const pinA = a?.pinned ? 1 : 0;
+    const pinB = b?.pinned ? 1 : 0;
+    if (pinA !== pinB) return pinB - pinA;
+    if (pinA && pinB) {
+      const pa = Date.parse(a?.pinnedAt || "") || 0;
+      const pb = Date.parse(b?.pinnedAt || "") || 0;
+      if (pa !== pb) return pb - pa;
+    }
+    const ta = Date.parse(a?.lastUsedAt || a?.createdAt || a?.updatedAt || "") || 0;
+    const tb = Date.parse(b?.lastUsedAt || b?.createdAt || b?.updatedAt || "") || 0;
+    return tb - ta;
+  });
 }

@@ -225,7 +225,7 @@ function computeContextMetrics(msgList, activeSkillsList, pendingImagesCount = 0
 function buildChatMentionItems(images = []) {
   return (images || []).map((im, idx) => {
     const imgSeq = idx + 1;
-    const cleanName = String(im?.name || `图片${imgSeq}`).replace(/\.[^.]+$/, "");
+    const cleanName = sanitizeMentionLabel(im?.name, `图片${imgSeq}`);
     return {
       id: im?.id || `chat_img_${idx}`,
       kind: "image",
@@ -247,7 +247,7 @@ function renderInlineMentionText(text, images = []) {
     return str;
   }
   const nodes = [];
-  const re = /@(?:Image|图片|图)(\d+)(?:\([^)]*\))?/gi;
+  const re = /@(?:Image|图片|图)(\d+)(?:\((?:[^()]|\([^()]*\))*\))?/gi;
   let lastIndex = 0;
   let match;
   let keyIdx = 0;
@@ -511,6 +511,7 @@ function PromptChatDrawer({
   const applySlashSkill = (sk) => {
     if (!sk || !slashMenu) return;
     setActiveSkillIds((prev) => (prev.includes(sk.id) ? prev : [...prev, sk.id]));
+    touchSkillsUsed([sk.id]);
     const insertion = `/${sk.name} `;
     const nextVal = input.slice(0, slashMenu.start) + insertion + input.slice(slashMenu.end);
     const nextPos = slashMenu.start + insertion.length;
@@ -730,7 +731,7 @@ function PromptChatDrawer({
 
     apiRequest(API.skills)
       .then((data) => {
-        const list = Array.isArray(data?.skills) ? data.skills : [];
+        const list = sortSkillsList(Array.isArray(data?.skills) ? data.skills : []);
         setSkills(list);
       })
       .catch(() => {});
@@ -852,8 +853,32 @@ function PromptChatDrawer({
     } catch {}
   }, [activeSkillIds]);
 
+  const touchSkillsUsed = useCallback((ids) => {
+    const cleanIds = Array.isArray(ids) ? ids.filter((x) => typeof x === "string" && x.trim()) : [];
+    if (cleanIds.length === 0) return;
+    const now = new Date().toISOString();
+    const idSet = new Set(cleanIds);
+    setSkills((prev) =>
+      sortSkillsList(prev.map((s) => (idSet.has(s.id) ? { ...s, lastUsedAt: now } : s)))
+    );
+    apiRequest(API.skills, {
+      method: "POST",
+      body: { action: "touch", ids: cleanIds }
+    })
+      .then((res) => {
+        if (Array.isArray(res?.skills)) {
+          setSkills(sortSkillsList(res.skills));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const toggleSkill = (id) => {
+    const isActivating = !activeSkillIds.includes(id);
     setActiveSkillIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    if (isActivating) {
+      touchSkillsUsed([id]);
+    }
   };
 
   const persistChatImageIfNeeded = async (name, dataUrl, existingPath, previewUrl) => {
@@ -1023,7 +1048,7 @@ function PromptChatDrawer({
   };
 
   const insertChatImageMention = (target, imgIdx, img) => {
-    const cleanName = String(img?.name || `图片${imgIdx + 1}`).replace(/\.[^.]+$/, "");
+    const cleanName = sanitizeMentionLabel(img?.name, `图片${imgIdx + 1}`);
     const snippet = `@Image${imgIdx + 1}(${cleanName}) `;
     const refEl = target === "edit" ? editTextareaRef.current : agentTextareaRef.current;
     const cur = target === "edit" ? String(editingText || "") : String(input || "");
@@ -1169,6 +1194,9 @@ function PromptChatDrawer({
           .slice(-2)
           .map((m) => m.id)
       );
+      if (activeSkillIds.length > 0) {
+        touchSkillsUsed(activeSkillIds);
+      }
       const reqBody = {
         provider,
         model,
@@ -1942,19 +1970,21 @@ function PromptChatDrawer({
       h(
         "div",
         { className: "sv-agent-skill-row" },
-        skills.map((sk) =>
-          h(
-            "button",
-            {
-              key: sk.id,
-              type: "button",
-              title: sk.description || sk.name,
-              className: `sv-chip ${activeSkillIds.includes(sk.id) ? "active" : ""}`,
-              onClick: () => toggleSkill(sk.id)
-            },
-            sk.name
-          )
-        ),
+        sortSkillsList(skills)
+          .slice(0, 3)
+          .map((sk) =>
+            h(
+              "button",
+              {
+                key: sk.id,
+                type: "button",
+                title: sk.description || sk.name,
+                className: `sv-chip ${activeSkillIds.includes(sk.id) ? "active" : ""}`,
+                onClick: () => toggleSkill(sk.id)
+              },
+              sk.name
+            )
+          ),
         h(
           "button",
           {
@@ -2232,7 +2262,7 @@ function PromptChatDrawer({
           skills,
           onClose: () => setShowSkillModal(false),
           onUpdated: (nextSkills, newlySavedId) => {
-            setSkills(nextSkills);
+            setSkills(sortSkillsList(nextSkills));
             if (newlySavedId) {
               setActiveSkillIds((prev) => (prev.includes(newlySavedId) ? prev : [...prev, newlySavedId]));
             }

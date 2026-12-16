@@ -4,6 +4,7 @@
 
 function CanvasProjectNode({
   proj,
+  stageZIndex = 1,
   projectsCount,
   isSelectedProj,
   activeProjectId,
@@ -16,7 +17,6 @@ function CanvasProjectNode({
   config,
   concurrency,
   videoModelOptions,
-  quickPrompts,
   openStackMap,
   confirmDeleteStackTaskId,
   renamingCanvasProjId,
@@ -45,10 +45,7 @@ function CanvasProjectNode({
   onRetryTask,
   onAddProjectNode,
   onHideCanvasHint,
-  onBookmarkPromptFromProject,
-  onOpenQuickPromptModal,
   onTriggerUploadForProject,
-  onQuotePromptToAgent,
   onOpenProjectPromptEditor,
   onInsertTextAtProjectPrompt,
   onToggleSceneForProject,
@@ -63,8 +60,7 @@ function CanvasProjectNode({
   onSetInfoMsg
 }) {
   const pStats = getProjectMediaStats(proj);
-  const hasDockContent = pStats.totalAllMedia > 0 || Boolean(proj.prompt && proj.prompt.trim());
-  const isDockExpanded = hasDockContent || clickedProjectId === proj.id;
+  const isDockExpanded = isSelectedProj && clickedProjectId === proj.id;
   const boundTask = proj.taskId ? tasks.find((t) => t.id === proj.taskId) || null : null;
   const isShowingTask = proj.viewMode === "task" && !!boundTask;
   const cardFrameStyle = getAspectFrameStyle(isShowingTask && boundTask?.aspectRatio ? boundTask.aspectRatio : proj.aspectRatio);
@@ -72,13 +68,14 @@ function CanvasProjectNode({
     ? STATUS_META[boundTask.status] || { label: boundTask.status, color: "#9ca3af" }
     : null;
   const effectiveGroupKey = isShowingTask && boundTask ? (boundTask.projectId || boundTask.id) : proj.id;
-  const projHistoryTasks = tasks
+  const projGroupTasks = tasks
     .filter((t) => (t.projectId || t.id) === effectiveGroupKey)
     .sort((a, b) => (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0));
+  const projHistoryTasks = projGroupTasks.filter((t) => t.status !== "failed" && t.status !== "canceled");
   const hasVideoStack = projHistoryTasks.length >= 2;
   const isStackOpen = hasVideoStack && Boolean(openStackMap[proj.id]);
   const hasActiveProjectTask =
-    projHistoryTasks.some((t) => isTaskInProgress(t)) ||
+    projGroupTasks.some((t) => isTaskInProgress(t)) ||
     (boundTask ? isTaskInProgress(boundTask) : false);
   const isProjectGenerating = Boolean(proj.submitting) || hasActiveProjectTask;
 
@@ -89,9 +86,17 @@ function CanvasProjectNode({
       className: `sv-canvas-stage ${isSelectedProj ? "active-project" : ""} ${draggingProjectId === proj.id ? "dragging-node" : ""} ${newlyAddedProjectId === proj.id ? "newly-added" : ""}`,
       style: {
         left: `${Math.round(proj.x) - 340}px`,
-        top: `${Math.round(proj.y) - 290}px`
+        top: `${Math.round(proj.y) - 290}px`,
+        zIndex: stageZIndex
       },
-      onMouseDown: () => {
+      onMouseDown: (e) => {
+        if (
+          !e.target ||
+          !e.target.closest ||
+          !e.target.closest(".sv-node-header, .sv-node-card, .sv-node-plus, .sv-dock-wrap, .sv-node-delete-confirm")
+        ) {
+          return;
+        }
         if (onSelectProject) onSelectProject(proj.id);
       },
       onDragOver: (e) => {
@@ -352,29 +357,19 @@ function CanvasProjectNode({
               )
             : null,
           isShowingTask && boundTask.status === "succeeded" && boundTask.videoUrl
-            ? h(
-                React.Fragment,
-                null,
-                h("video", {
-                  key: boundTask.id,
-                  className: "sv-node-video",
-                  src: boundTask.videoUrl,
-                  controls: true,
-                  playsInline: true
-                }),
-                h(
-                  "div",
-                  { className: "sv-node-video-foot" },
-                  h("span", null, `${boundTask.model || "magi-2"} · ${boundTask.duration}s · ${boundTask.aspectRatio}`),
-                  boundTask.projectDir
-                    ? h(
-                        "span",
-                        { style: { maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: boundTask.projectDir },
-                        boundTask.projectDir
-                      )
-                    : null
-                )
-              )
+            ? h("video", {
+                key: boundTask.id,
+                className: "sv-node-video",
+                src: boundTask.videoUrl,
+                controls: true,
+                playsInline: true,
+                onPlay: (e) => {
+                  try { e.currentTarget.blur(); } catch {}
+                },
+                onPause: (e) => {
+                  try { e.currentTarget.blur(); } catch {}
+                }
+              })
             : isShowingTask
               ? h(
                   "div",
@@ -483,62 +478,6 @@ function CanvasProjectNode({
             }
           },
 
-          // Quick Prompt One-Click Import Strip
-          h(
-            "div",
-            { className: "sv-qprompt-bar" },
-            h("span", { style: { fontSize: "11px", color: "#8b919e", flexShrink: 0 } }, "常用提示词:"),
-            h(
-              "div",
-              { className: "sv-qprompt-list" },
-              quickPrompts.length === 0
-                ? h("span", { style: { fontSize: "11px", color: "#6b7280" } }, "暂无常用提示词，点击右侧导入或收藏")
-                : quickPrompts.map((qp) =>
-                    h(
-                      "button",
-                      {
-                        key: qp.id,
-                        type: "button",
-                        className: "sv-qprompt-pill",
-                        title: `点击一键导入：${qp.text}`,
-                        onClick: () => {
-                          onUpdateProject(proj.id, { prompt: qp.text });
-                          onSetInfoMsg(`已将常用提示词「${qp.label}」一键导入到视频工程 ${proj.seq}。`);
-                        }
-                      },
-                      qp.label
-                    )
-                  )
-            ),
-            h(
-              "div",
-              { className: "sv-qprompt-actions" },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "sv-btn sm",
-                  title: "将当前输入的提示词存为常用提示词",
-                  onClick: () => onBookmarkPromptFromProject(proj)
-                },
-                "+ 收藏"
-              ),
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "sv-btn sm primary",
-                  title: "管理常用提示词，或从本地 .txt / .md 文件一键导入",
-                  onClick: () => {
-                    onSelectProject(proj.id);
-                    onOpenQuickPromptModal();
-                  }
-                },
-                "一键导入/管理"
-              )
-            )
-          ),
-
           // Main Floating Composer Card
           h(
             "div",
@@ -547,222 +486,153 @@ function CanvasProjectNode({
               onMouseDown: (e) => onStartNodeDrag(proj, e)
             },
 
-            // Top Action Pills Row
+            // Unified Upload + Media Tray + Prompt Area
             h(
               "div",
-              { className: "sv-composer-tools" },
+              { className: "sv-composer-unified-box" },
+
+              // Top Action Pill Row (Single Unified Upload Button)
               h(
                 "div",
-                { className: "sv-composer-tool-group" },
+                { className: "sv-composer-tools" },
                 h(
-                  "button",
-                  {
-                    type: "button",
-                    className: "sv-tool-pill",
-                    title: "上传图片（支持 JPEG/PNG/WEBP/BMP/TIFF/GIF/HEIC/HEIF，共 ≤10 张，单张 <30MB）",
-                    onClick: () => onTriggerUploadForProject(proj.id, "image")
-                  },
-                  `+ 上传图片 (${pStats.totalImageRefs}/${MAX_REFS})`
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    className: "sv-tool-pill",
-                    title: "上传参考视频（MP4/MOV 容器，H.264/AVC 或 H.265/HEVC；MP4 音轨 AAC/MP3，MOV 音轨 AAC/MP3/PCM；≤5段，单段2-30秒且共≤30秒，≤200MB）",
-                    onClick: () => onTriggerUploadForProject(proj.id, "video")
-                  },
-                  `+ 参考视频 (${proj.referenceVideos.length}/${MAX_VIDEO_REFS})`
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    className: "sv-tool-pill",
-                    title: "上传参考音频（支持 WAV/MP3，≤5段，单段2-30秒且共≤30秒，≤15MB）",
-                    onClick: () => onTriggerUploadForProject(proj.id, "audio")
-                  },
-                  `+ 参考音频 (${proj.referenceAudios.length}/${MAX_AUDIO_REFS})`
+                  "div",
+                  { className: "sv-composer-tool-group" },
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "sv-tool-pill",
+                      title: `上传参考素材（图片 ${pStats.totalImageRefs}/${MAX_REFS} · 视频 ${proj.referenceVideos.length}/${MAX_VIDEO_REFS} · 音频 ${proj.referenceAudios.length}/${MAX_AUDIO_REFS}）`,
+                      onClick: () => onTriggerUploadForProject(proj.id, "media")
+                    },
+                    pStats.totalAllMedia > 0 ? `+ 上传素材 (${pStats.totalAllMedia})` : "+ 上传素材"
+                  )
                 )
               ),
+
+              // Compact Media Tray
+              pStats.totalAllMedia > 0
+                ? h(
+                    "div",
+                    { className: "sv-dock-tray" },
+                    h(
+                      "div",
+                      { className: "sv-dock-tray-row" },
+                      proj.selectedScenePaths.map((sp, i) => {
+                        const sc = scenes.find((x) => x.path === sp);
+                        const imgIdx = i + 1;
+                        const cleanName = sanitizeMentionLabel(sc?.name || sp.split(/[\\/]/).pop(), `场景${i + 1}`);
+                        return h(
+                          "span",
+                          {
+                            key: sp,
+                            className: "sv-dock-img-thumb",
+                            title: `${cleanName}\n点击向提示词插入 @Image${imgIdx}(${cleanName})`,
+                            onClick: () => onInsertTextAtProjectPrompt(proj, `@Image${imgIdx}(${cleanName}) `)
+                          },
+                          sc ? h("img", { src: sc.url, alt: sc.name }) : null,
+                          h("button", { type: "button", className: "sv-dock-img-thumb-x", title: "移除图片", onClick: (e) => { e.stopPropagation(); onToggleSceneForProject(proj.id, sp); } }, "×")
+                        );
+                      }),
+                      proj.productImages.map((item, idx) => {
+                        const imgIdx = proj.selectedScenePaths.length + idx + 1;
+                        const cleanName = sanitizeMentionLabel(item.name, `参考图${idx + 1}`);
+                        const tag = item.angle ? `${cleanName}-${sanitizeMentionLabel(item.angle, item.angle)}` : cleanName;
+                        return h(
+                          "span",
+                          {
+                            key: item.id,
+                            className: "sv-dock-img-thumb",
+                            title: `${cleanName}\n点击向提示词插入 @Image${imgIdx}(${tag})`,
+                            onClick: () => onInsertTextAtProjectPrompt(proj, `@Image${imgIdx}(${tag}) `)
+                          },
+                          h("img", { src: item.previewUrl || item.dataUrl, alt: item.name }),
+                          h("button", { type: "button", className: "sv-dock-img-thumb-x", title: "移除图片", onClick: (e) => { e.stopPropagation(); onRemoveProductImageForProject(proj.id, item.id); } }, "×")
+                        );
+                      }),
+                      proj.referenceVideos.map((v, idx) =>
+                        h(
+                          "span",
+                          {
+                            key: v.id,
+                            className: "sv-dock-chip clickable",
+                            title: `${v.name}\n点击插入 @Video${idx + 1}`,
+                            onClick: () => onInsertTextAtProjectPrompt(proj, `@Video${idx + 1}(${sanitizeMentionLabel(v.name, `参考视频${idx + 1}`)}) `)
+                          },
+                          h("span", { style: { color: "#a78bfa", fontWeight: 700, paddingLeft: "3px" } }, `Video${idx + 1}`),
+                          h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${v.name}${v.durationSec ? ` (${v.durationSec.toFixed(1)}s)` : ""}`),
+                          h("button", { type: "button", className: "sv-dock-chip-x", onClick: (e) => { e.stopPropagation(); onRemoveVideoForProject(proj.id, v.id); } }, "×")
+                        )
+                      ),
+                      proj.referenceAudios.map((a, idx) =>
+                        h(
+                          "span",
+                          {
+                            key: a.id,
+                            className: "sv-dock-chip clickable",
+                            title: `${a.name}\n点击插入 @Audio${idx + 1}`,
+                            onClick: () => onInsertTextAtProjectPrompt(proj, `@Audio${idx + 1}(${sanitizeMentionLabel(a.name, `参考音频${idx + 1}`)}) `)
+                          },
+                          h("span", { style: { color: "#34d399", fontWeight: 700, paddingLeft: "3px" } }, `Audio${idx + 1}`),
+                          h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${a.name}${a.durationSec ? ` (${a.durationSec.toFixed(1)}s)` : ""}`),
+                          h("button", { type: "button", className: "sv-dock-chip-x", onClick: (e) => { e.stopPropagation(); onRemoveAudioForProject(proj.id, a.id); } }, "×")
+                        )
+                      )
+                    )
+                  )
+                : null,
+
+              // Prompt Textarea Box with Top-Right Three-Bar Expand Icon
               h(
                 "div",
-                { className: "sv-composer-tool-group" },
-                pStats.totalAllMedia > 0
+                { className: "sv-dock-prompt-box" },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "sv-prompt-expand-btn",
+                    title: "总览和修改提示词内容",
+                    onClick: () => onOpenProjectPromptEditor(proj)
+                  },
+                  h(
+                    "svg",
+                    {
+                      width: 14,
+                      height: 14,
+                      viewBox: "0 0 16 16",
+                      fill: "none",
+                      stroke: "currentColor",
+                      strokeWidth: 1.7,
+                      strokeLinecap: "round"
+                    },
+                    h("line", { x1: 2.5, y1: 4, x2: 13.5, y2: 4 }),
+                    h("line", { x1: 2.5, y1: 8, x2: 13.5, y2: 8 }),
+                    h("line", { x1: 2.5, y1: 12, x2: 13.5, y2: 12 })
+                  )
+                ),
+                h(MentionPromptTextarea, {
+                  className: "sv-dock-textarea",
+                  value: proj.prompt,
+                  mentionItems: buildProjectMentionItems(proj, scenes),
+                  popoverPlacement: "above",
+                  onRefReady: (node) => {
+                    if (node) projectTextareaRefs.current[proj.id] = node;
+                    else delete projectTextareaRefs.current[proj.id];
+                  },
+                  placeholder: `描述你想要生成的画面（最多 ${MAX_PROMPT_CHARS} 字符），输入 @ 可引用参考图/视频/音频，或拖入素材...`,
+                  onChange: (val) => onUpdateProject(proj.id, { prompt: val })
+                }),
+                proj.prompt.length > 0
                   ? h(
-                      "button",
+                      "span",
                       {
-                        type: "button",
-                        className: "sv-icon-btn",
-                        title: "查看/排序此工程所有素材",
-                        onClick: () => {
-                          onSelectProject(proj.id);
-                          onOpenAssetsDrawer();
-                        }
+                        className: `sv-prompt-char-counter ${proj.prompt.length > MAX_PROMPT_CHARS ? "danger" : proj.prompt.length > Math.floor(MAX_PROMPT_CHARS * 0.9) ? "warn" : ""}`
                       },
-                      "◫"
-                    )
-                  : null,
-                proj.prompt.trim()
-                  ? h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "sv-icon-btn",
-                        title: "引用此提示词到创作 Agent 对话框",
-                        onClick: () => onQuotePromptToAgent(proj)
-                      },
-                      "💬"
-                    )
-                  : null,
-                proj.prompt.trim()
-                  ? h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "sv-icon-btn",
-                        title: "在独立大窗口中编辑完整提示词",
-                        onClick: () => onOpenProjectPromptEditor(proj)
-                      },
-                      "✎"
-                    )
-                  : null,
-                proj.prompt.trim()
-                  ? h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "sv-icon-btn",
-                        title: "清空提示词",
-                        onClick: () => onUpdateProject(proj.id, { prompt: "" })
-                      },
-                      "⌫"
+                      `${proj.prompt.length} / ${MAX_PROMPT_CHARS}`
                     )
                   : null
               )
-            ),
-
-            // Compact Media Tray
-            pStats.totalAllMedia > 0
-              ? h(
-                  "div",
-                  { className: "sv-dock-tray" },
-                  h(
-                    "div",
-                    { className: "sv-dock-tray-row" },
-                    proj.selectedScenePaths.map((sp, i) => {
-                      const sc = scenes.find((x) => x.path === sp);
-                      const imgIdx = i + 1;
-                      const cleanName = (sc?.name || sp.split(/[\\/]/).pop() || `场景${i + 1}`).replace(/\.[^.]+$/, "");
-                      return h(
-                        "span",
-                        {
-                          key: sp,
-                          className: "sv-dock-img-thumb",
-                          title: `${cleanName}\n点击向提示词插入 @Image${imgIdx}(${cleanName})`,
-                          onClick: () => onInsertTextAtProjectPrompt(proj, `@Image${imgIdx}(${cleanName}) `)
-                        },
-                        sc ? h("img", { src: sc.url, alt: sc.name }) : null,
-                        h("button", { type: "button", className: "sv-dock-img-thumb-x", title: "移除图片", onClick: (e) => { e.stopPropagation(); onToggleSceneForProject(proj.id, sp); } }, "×")
-                      );
-                    }),
-                    proj.productImages.map((item, idx) => {
-                      const imgIdx = proj.selectedScenePaths.length + idx + 1;
-                      const cleanName = String(item.name || `参考图${idx + 1}`).replace(/\.[^.]+$/, "");
-                      const tag = item.angle ? `${cleanName}-${item.angle}` : cleanName;
-                      return h(
-                        "span",
-                        {
-                          key: item.id,
-                          className: "sv-dock-img-thumb",
-                          title: `${cleanName}\n点击向提示词插入 @Image${imgIdx}(${tag})`,
-                          onClick: () => onInsertTextAtProjectPrompt(proj, `@Image${imgIdx}(${tag}) `)
-                        },
-                        h("img", { src: item.previewUrl || item.dataUrl, alt: item.name }),
-                        h("button", { type: "button", className: "sv-dock-img-thumb-x", title: "移除图片", onClick: (e) => { e.stopPropagation(); onRemoveProductImageForProject(proj.id, item.id); } }, "×")
-                      );
-                    }),
-                    proj.referenceVideos.map((v, idx) =>
-                      h(
-                        "span",
-                        {
-                          key: v.id,
-                          className: "sv-dock-chip clickable",
-                          title: `${v.name}\n点击插入 @Video${idx + 1}`,
-                          onClick: () => onInsertTextAtProjectPrompt(proj, `@Video${idx + 1}(${String(v.name || "").replace(/\.[^.]+$/, "")}) `)
-                        },
-                        h("span", { style: { color: "#a78bfa", fontWeight: 700, paddingLeft: "3px" } }, `Video${idx + 1}`),
-                        h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${v.name}${v.durationSec ? ` (${v.durationSec.toFixed(1)}s)` : ""}`),
-                        h("button", { type: "button", className: "sv-dock-chip-x", onClick: (e) => { e.stopPropagation(); onRemoveVideoForProject(proj.id, v.id); } }, "×")
-                      )
-                    ),
-                    proj.referenceAudios.map((a, idx) =>
-                      h(
-                        "span",
-                        {
-                          key: a.id,
-                          className: "sv-dock-chip clickable",
-                          title: `${a.name}\n点击插入 @Audio${idx + 1}`,
-                          onClick: () => onInsertTextAtProjectPrompt(proj, `@Audio${idx + 1}(${String(a.name || "").replace(/\.[^.]+$/, "")}) `)
-                        },
-                        h("span", { style: { color: "#34d399", fontWeight: 700, paddingLeft: "3px" } }, `Audio${idx + 1}`),
-                        h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${a.name}${a.durationSec ? ` (${a.durationSec.toFixed(1)}s)` : ""}`),
-                        h("button", { type: "button", className: "sv-dock-chip-x", onClick: (e) => { e.stopPropagation(); onRemoveAudioForProject(proj.id, a.id); } }, "×")
-                      )
-                    )
-                  )
-                )
-              : null,
-
-            // Prompt Textarea Box with Top-Right Three-Bar Expand Icon
-            h(
-              "div",
-              { className: "sv-dock-prompt-box" },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "sv-prompt-expand-btn",
-                  title: "总览和修改提示词内容",
-                  onClick: () => onOpenProjectPromptEditor(proj)
-                },
-                h(
-                  "svg",
-                  {
-                    width: 14,
-                    height: 14,
-                    viewBox: "0 0 16 16",
-                    fill: "none",
-                    stroke: "currentColor",
-                    strokeWidth: 1.7,
-                    strokeLinecap: "round"
-                  },
-                  h("line", { x1: 2.5, y1: 4, x2: 13.5, y2: 4 }),
-                  h("line", { x1: 2.5, y1: 8, x2: 13.5, y2: 8 }),
-                  h("line", { x1: 2.5, y1: 12, x2: 13.5, y2: 12 })
-                )
-              ),
-              h(MentionPromptTextarea, {
-                className: "sv-dock-textarea",
-                value: proj.prompt,
-                mentionItems: buildProjectMentionItems(proj, scenes),
-                popoverPlacement: "above",
-                onRefReady: (node) => {
-                  if (node) projectTextareaRefs.current[proj.id] = node;
-                  else delete projectTextareaRefs.current[proj.id];
-                },
-                placeholder: `描述你想要生成的画面（最多 ${MAX_PROMPT_CHARS} 字符），输入 @ 可引用参考图/视频/音频，或拖入素材...`,
-                onChange: (val) => onUpdateProject(proj.id, { prompt: val })
-              }),
-              proj.prompt.length > 0
-                ? h(
-                    "span",
-                    {
-                      className: `sv-prompt-char-counter ${proj.prompt.length > MAX_PROMPT_CHARS ? "danger" : proj.prompt.length > Math.floor(MAX_PROMPT_CHARS * 0.9) ? "warn" : ""}`
-                    },
-                    `${proj.prompt.length} / ${MAX_PROMPT_CHARS}`
-                  )
-                : null
             ),
 
             // Bottom Compact Params & Submit
@@ -776,7 +646,7 @@ function CanvasProjectNode({
                   "select",
                   {
                     className: "sv-mini-select",
-                    style: { maxWidth: "165px", color: "#93c5fd" },
+                    style: { maxWidth: "106px", minWidth: 0, textOverflow: "ellipsis", overflow: "hidden", color: "#93c5fd" },
                     title: "切换视频 API 与模型（可在「设置」中添加更多视频 API 密钥）",
                     value: (() => {
                       const curKey = `${proj.providerId || config?.activeProviderId || "sandai-cn"}::${proj.model || config?.model || "magi-2"}`;
@@ -867,29 +737,35 @@ function CanvasProjectNode({
                 )
               ),
 
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: `sv-submit-pill${isProjectGenerating ? " generating" : ""}`,
-                  disabled: isProjectGenerating,
-                  title: isProjectGenerating
-                    ? `「视频工程 ${proj.seq}」正在生成中，无法重复点击`
-                    : `提交「视频工程 ${proj.seq}」生成视频（需鼠标点击）`,
-                  onKeyDown: (e) => {
-                    if (e.key === "Enter" || e.key === " ") e.preventDefault();
+              (() => {
+                const isInputBlocked = isProjectInputInsufficient(proj);
+                const isGenerateDisabled = isProjectGenerating || isInputBlocked;
+                return h(
+                  "button",
+                  {
+                    type: "button",
+                    className: `sv-submit-pill${isProjectGenerating ? " generating" : ""}${!isProjectGenerating && isInputBlocked ? " blocked" : ""}`,
+                    disabled: isGenerateDisabled,
+                    title: isProjectGenerating
+                      ? `「视频工程 ${proj.seq}」正在生成中，无法重复点击`
+                      : isInputBlocked
+                        ? "请先输入提示词，或添加至少 2 张参考图 / 参考视频 / 参考音频"
+                        : `提交「视频工程 ${proj.seq}」生成视频（需鼠标点击）`,
+                    onKeyDown: (e) => {
+                      if (e.key === "Enter" || e.key === " ") e.preventDefault();
+                    },
+                    onClick: () => {
+                      if (isGenerateDisabled) return;
+                      onGenerateForProject(proj.id);
+                    }
                   },
-                  onClick: () => {
-                    if (isProjectGenerating) return;
-                    onGenerateForProject(proj.id);
-                  }
-                },
-                isProjectGenerating
-                  ? "生成中..."
-                  : concurrency.active >= concurrency.max
-                    ? `⚡ 排队生成 (${concurrency.active}/${concurrency.max})`
-                    : "⚡ 生成视频"
-              )
+                  isProjectGenerating
+                    ? "生成中..."
+                    : concurrency.active >= concurrency.max
+                      ? `⚡ 排队生成 (${concurrency.active}/${concurrency.max})`
+                      : "⚡ 生成视频"
+                );
+              })()
             )
           )
         )

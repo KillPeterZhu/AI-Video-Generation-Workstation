@@ -2,10 +2,10 @@ function reindexPromptMentions(prompt, kind, removedIndex1Based) {
   if (!prompt || !removedIndex1Based || removedIndex1Based < 1) return prompt || "";
   const re =
     kind === "video"
-      ? /[ \t]*@(Video|参考视频)(\d+)(\([^)]*\))?[ \t]*/gi
+      ? /[ \t]*@(Video|参考视频)(\d+)(\((?:[^()]|\([^()]*\))*\))?[ \t]*/gi
       : kind === "audio"
-        ? /[ \t]*@(Audio|参考音频)(\d+)(\([^)]*\))?[ \t]*/gi
-        : /[ \t]*@(Image|图片|图)(\d+)(\([^)]*\))?[ \t]*/gi;
+        ? /[ \t]*@(Audio|参考音频)(\d+)(\((?:[^()]|\([^()]*\))*\))?[ \t]*/gi
+        : /[ \t]*@(Image|图片|图)(\d+)(\((?:[^()]|\([^()]*\))*\))?[ \t]*/gi;
   return String(prompt)
     .replace(re, (full, prefix, numStr, note = "") => {
       const num = Number(numStr);
@@ -83,7 +83,7 @@ function buildProjectMentionItems(proj, scenes = []) {
   (proj.selectedScenePaths || []).forEach((sp, i) => {
     imgSeq += 1;
     const sc = scenes.find((x) => x.path === sp);
-    const rawName = (sc?.name || sp.split(/[\\/]/).pop() || `场景${i + 1}`).replace(/\.[^.]+$/, "");
+    const rawName = sanitizeMentionLabel(sc?.name || sp.split(/[\\/]/).pop(), `场景${i + 1}`);
     items.push({
       id: `scene_${i}_${sp}`,
       kind: "scene",
@@ -97,8 +97,8 @@ function buildProjectMentionItems(proj, scenes = []) {
   });
   (proj.productImages || []).forEach((item, idx) => {
     imgSeq += 1;
-    const cleanName = String(item.name || `参考图${idx + 1}`).replace(/\.[^.]+$/, "");
-    const tag = item.angle ? `${cleanName}-${item.angle}` : cleanName;
+    const cleanName = sanitizeMentionLabel(item.name, `参考图${idx + 1}`);
+    const tag = item.angle ? `${cleanName}-${sanitizeMentionLabel(item.angle, item.angle)}` : cleanName;
     items.push({
       id: `prod_${item.id}`,
       kind: "image",
@@ -111,7 +111,7 @@ function buildProjectMentionItems(proj, scenes = []) {
     });
   });
   (proj.referenceVideos || []).forEach((v, idx) => {
-    const cleanName = String(v.name || `参考视频${idx + 1}`).replace(/\.[^.]+$/, "");
+    const cleanName = sanitizeMentionLabel(v.name, `参考视频${idx + 1}`);
     items.push({
       id: `vid_${v.id}`,
       kind: "video",
@@ -124,7 +124,7 @@ function buildProjectMentionItems(proj, scenes = []) {
     });
   });
   (proj.referenceAudios || []).forEach((a, idx) => {
-    const cleanName = String(a.name || `参考音频${idx + 1}`).replace(/\.[^.]+$/, "");
+    const cleanName = sanitizeMentionLabel(a.name, `参考音频${idx + 1}`);
     items.push({
       id: `aud_${a.id}`,
       kind: "audio",
@@ -254,7 +254,7 @@ function renderRichPromptDOM(rootEl, text, imageList) {
   rootEl.innerHTML = "";
   const str = String(text || "");
   if (!str) return;
-  const re = /@(?:Image|图片|图)(\d+)(?:\([^)]*\))?/gi;
+  const re = /@(?:Image|图片|图)(\d+)(?:\((?:[^()]|\([^()]*\))*\))?/gi;
   let lastIndex = 0;
   let match;
   const appendPlainText = (chunk) => {

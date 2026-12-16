@@ -56,11 +56,6 @@ function CanvasOverlays({
   onClosePromptEditor,
   onLiveChangePrompt,
   onImportPromptToCanvas,
-  showQuickPromptModal,
-  quickPrompts,
-  onCloseQuickPromptModal,
-  onSaveQuickPrompts,
-  onPickQuickPrompt,
   renderedSettings,
   config,
   settingsClosing,
@@ -199,19 +194,6 @@ function CanvasOverlays({
           skill: skillEditorState.skill,
           onClose: onCloseSkillEditor,
           onSaved: skillEditorState.onSaved
-        })
-      : null,
-
-    // Quick Prompts Manager Modal
-    showQuickPromptModal
-      ? h(QuickPromptManagerModal, {
-          quickPrompts,
-          projects,
-          activeProjectId: activeProject.id,
-          onSelectProject,
-          onClose: onCloseQuickPromptModal,
-          onSaveList: onSaveQuickPrompts,
-          onPick: onPickQuickPrompt
         })
       : null,
 

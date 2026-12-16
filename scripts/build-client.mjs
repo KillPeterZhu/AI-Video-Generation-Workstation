@@ -20,7 +20,6 @@ const MODULES = [
   "06-agent-chat.js",
   "07-prompt-editor.js",
   "08-asset-library.js",
-  "09-quick-prompts.js",
   "10-home-lobby.js",
   "11-canvas-sidebar.js",
   "12-canvas-node.js",

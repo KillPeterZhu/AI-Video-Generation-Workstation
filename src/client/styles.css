@@ -461,6 +461,38 @@
   background: var(--sv-surface-2);
   flex-shrink: 0;
 }
+.sv-skill-item.pinned {
+  border-color: rgba(79, 140, 255, 0.35);
+  background: rgba(79, 140, 255, 0.08);
+}
+.sv-skill-pin-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+.sv-skill-pin-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+}
+.sv-skill-pin-btn.pinned {
+  color: #60a5fa;
+  background: rgba(79, 140, 255, 0.16);
+  border-color: rgba(79, 140, 255, 0.4);
+}
+.sv-skill-pin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .sv-skill-item-name {
   font-weight: 600;
   font-size: 12px;
@@ -706,7 +738,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: 680px;
+  width: 600px;
   max-width: none;
   margin: 0;
   padding: 0;
@@ -714,7 +746,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 12px;
   pointer-events: none;
 }
 .sv-canvas-stage::before {
@@ -722,8 +754,8 @@
   position: absolute;
   left: 50%;
   top: 42%;
-  width: 680px;
-  height: 680px;
+  width: 600px;
+  height: 600px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(
@@ -1027,32 +1059,36 @@
 }
 .sv-node-video {
   width: 100%;
+  height: 100%;
   flex: 1;
   min-height: 0;
-  object-fit: contain;
-  background: #000;
+  object-fit: cover;
+  background: transparent;
   display: block;
   cursor: grab;
 }
+.sv-node-video:fullscreen {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  cursor: default;
+}
+.sv-node-video:-webkit-full-screen {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  cursor: default;
+}
 .sv-canvas-stage.dragging-node .sv-node-video {
   cursor: grabbing;
-}
-.sv-node-video-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  background: #17181c;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 11px;
-  color: #9ca3af;
 }
 
 /* Bottom Floating Composer Dock (Reference Style) */
 .sv-dock-collapse {
   width: 100%;
-  max-width: 680px;
+  max-width: 600px;
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
@@ -1076,10 +1112,10 @@
 }
 .sv-dock-wrap {
   width: 100%;
-  max-width: 680px;
+  max-width: 600px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .sv-node-guide-text {
   display: flex;
@@ -1097,9 +1133,9 @@
 .sv-composer-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 18px;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 16px;
   background: linear-gradient(180deg, rgba(28, 31, 39, 0.96) 0%, rgba(20, 22, 28, 0.98) 100%);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -1108,6 +1144,19 @@
 .sv-composer-card.dragging {
   border-color: #4f8cff;
   background: rgba(34, 42, 62, 0.94);
+}
+.sv-composer-unified-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.22);
+  transition: border-color 0.15s;
+}
+.sv-composer-unified-box:focus-within {
+  border-color: rgba(79, 140, 255, 0.55);
 }
 .sv-composer-tools {
   display: flex;
@@ -1147,15 +1196,16 @@
 }
 .sv-dock-textarea {
   width: 100%;
-  min-height: 72px;
-  max-height: 180px;
-  resize: vertical;
+  min-height: 44px;
+  height: auto;
+  max-height: 116px;
+  resize: none;
   overflow-y: auto;
   border: none;
   background: transparent;
   color: #f3f4f6;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
   outline: none;
   padding: 2px 2px;
   font-family: inherit;
@@ -1167,19 +1217,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
+  gap: 6px;
+  padding-top: 6px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .sv-param-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.sv-param-bar .sv-tool-pill {
+  padding: 4px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .sv-mini-select {
-  padding: 4px 7px;
+  padding: 4px 5px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: #23252b;
@@ -1187,11 +1244,12 @@
   font-size: 11.5px;
   outline: none;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .sv-mini-select:hover { border-color: rgba(255, 255, 255, 0.2); }
 .sv-mini-num {
-  width: 48px;
-  padding: 4px 6px;
+  width: 42px;
+  padding: 4px 4px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: #23252b;
@@ -1203,8 +1261,8 @@
 .sv-submit-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 16px;
+  gap: 5px;
+  padding: 7px 13px;
   border-radius: 10px;
   border: none;
   background: #e5e7eb;
@@ -1212,6 +1270,8 @@
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s;
 }
 .sv-submit-pill:hover {
@@ -1219,9 +1279,15 @@
   transform: translateY(-1px);
 }
 .sv-submit-pill:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
   transform: none;
+}
+.sv-submit-pill.blocked:disabled {
+  background: #2b2f3a;
+  color: #6b7280;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  opacity: 1;
 }
 
 /* Dock Media Chips */
@@ -1229,10 +1295,10 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.24);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
 }
 .sv-dock-tray-row {
   display: flex;
@@ -2033,7 +2099,7 @@
 }
 .sv-canvas-main { cursor: grab; }
 .sv-canvas-main.panning { cursor: grabbing; }
-.sv-canvas-hud-top, .sv-canvas-zoom-bar, .sv-composer-card, .sv-qprompt-bar { cursor: default; }
+.sv-canvas-hud-top, .sv-canvas-zoom-bar, .sv-composer-card { cursor: default; }
 .sv-canvas-hud-top {
   position: absolute;
   top: 12px;
@@ -2167,55 +2233,6 @@
 .sv-canvas-stage.active-project .sv-composer-card {
   border-color: rgba(110, 160, 255, 0.44);
   box-shadow: 0 0 0 1px rgba(110, 160, 255, 0.16), 0 24px 56px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-}
-.sv-qprompt-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 13px;
-  background: rgba(24, 26, 33, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-.sv-qprompt-list {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.sv-qprompt-pill {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #23252b;
-  color: #d1d5db;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: all 0.15s;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sv-qprompt-pill:hover {
-  background: rgba(79, 140, 255, 0.16);
-  border-color: rgba(79, 140, 255, 0.5);
-  color: #fff;
-}
-.sv-qprompt-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
 }
 
 /* Target Node Selector & Canvas Right-Click Context Menu */
@@ -2414,19 +2431,15 @@
 .sv-dock-prompt-box {
   position: relative;
   overflow: visible;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.22);
-  padding: 6px 34px 6px 10px;
-  transition: border-color 0.15s;
-}
-.sv-dock-prompt-box:focus-within {
-  border-color: rgba(79, 140, 255, 0.55);
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  padding: 0 30px 0 0;
 }
 .sv-prompt-char-counter {
   position: absolute;
-  right: 8px;
-  bottom: 5px;
+  right: 2px;
+  bottom: 2px;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: rgba(156, 163, 175, 0.72);
@@ -2445,8 +2458,8 @@
 }
 .sv-prompt-expand-btn {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 0;
+  right: 0;
   width: 24px;
   height: 24px;
   border-radius: 6px;

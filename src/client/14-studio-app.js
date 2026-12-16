@@ -113,26 +113,44 @@ function VideoStudioApp() {
   }
   const [projects, setProjects] = useState(() => restoredCanvasRef.current.projects);
   const [activeProjectId, setActiveProjectId] = useState(() => restoredCanvasRef.current.activeProjectId);
+  const [projectZOrder, setProjectZOrder] = useState(() =>
+    (restoredCanvasRef.current.projects || []).map((p) => p.id)
+  );
   const projectsRef = useRef(projects);
   const activeProjectIdRef = useRef(activeProjectId);
 
+  const bringProjectToFront = useCallback((pid) => {
+    if (!pid) return;
+    setProjectZOrder((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1] === pid) return prev;
+      return [...prev.filter((id) => id !== pid), pid];
+    });
+  }, []);
+
   useEffect(() => {
     projectsRef.current = projects;
+    const idSet = new Set(projects.map((p) => p.id));
+    setProjectZOrder((prev) => {
+      const kept = prev.filter((id) => idSet.has(id));
+      const keptSet = new Set(kept);
+      const added = projects.map((p) => p.id).filter((id) => !keptSet.has(id));
+      if (added.length === 0 && kept.length === prev.length) return prev;
+      return [...kept, ...added];
+    });
   }, [projects]);
 
   useEffect(() => {
     activeProjectIdRef.current = activeProjectId;
-  }, [activeProjectId]);
+    if (activeProjectId) bringProjectToFront(activeProjectId);
+  }, [activeProjectId, bringProjectToFront]);
 
   const [draggingDockProjectId, setDraggingDockProjectId] = useState(null);
   const uploadTargetProjectIdRef = useRef(restoredCanvasRef.current.activeProjectId);
   const imageInputRef = useRef(null);
   const videoInputRef = useRef(null);
   const audioInputRef = useRef(null);
+  const mediaInputRef = useRef(null);
   const projectTextareaRefs = useRef({});
-
-  const [quickPrompts, setQuickPrompts] = useState(loadQuickPrompts);
-  const [showQuickPromptModal, setShowQuickPromptModal] = useState(false);
 
   const [tasks, setTasks] = useState([]);
   const tasksRef = useRef(tasks);
@@ -352,7 +370,7 @@ function VideoStudioApp() {
       setActiveProjectId(freshNode.id);
       setHasSelectedCanvasNode(true);
       setCanvasView(initialView);
-      setClickedProjectId("");
+      setClickedProjectId(freshNode.id);
       setLeftDrawer(null);
       setRenderedDrawer(null);
       setDrawerClosing(false);
@@ -379,7 +397,7 @@ function VideoStudioApp() {
         viewTransitionTimerRef.current = null;
         setProjects(restored.projects);
         setActiveProjectId(restored.activeProjectId);
-        setHasSelectedCanvasNode(true);
+        setHasSelectedCanvasNode(false);
         setCanvasView(restored.canvasView);
         setClickedProjectId("");
         setLeftDrawer(null);
@@ -624,17 +642,24 @@ function VideoStudioApp() {
     if (!proj) return;
     const requestedScale = Number.isFinite(nextScale) ? nextScale : canvasViewRef.current.scale || DEFAULT_CANVAS_SCALE;
     const vp = canvasViewportRef.current;
+    const viewportW = vp?.clientWidth || window.innerWidth || 1000;
     const viewportH = vp?.clientHeight || window.innerHeight || 760;
     const stageEl = vp?.querySelector?.(`[data-project-stage-id="${proj.id}"]`);
     const measuredH = stageEl ? stageEl.offsetHeight : 0;
     const isPortrait = (proj.aspectRatio || "9:16") === "9:16";
-    const estimatedExpandedH = isPortrait ? 780 : 670;
-    const stageH = Math.max(measuredH || 580, estimatedExpandedH);
-    const maxFittingScale = Math.max(0.5, Number(((viewportH - 88) / stageH).toFixed(4)));
-    const finalScale = Math.min(requestedScale, maxFittingScale);
+    const estimatedExpandedH = isPortrait ? 750 : 640;
+    const stageH = Math.max(measuredH || 560, estimatedExpandedH);
+    const stageW = 600;
+    const leftRailReserve = 88;
+    const rightMarginReserve = 24;
+    const usableW = Math.max(360, viewportW - leftRailReserve - rightMarginReserve);
+    const maxFittingScaleH = Math.max(0.45, Number(((viewportH - 108) / stageH).toFixed(4)));
+    const maxFittingScaleW = Math.max(0.45, Number((usableW / stageW).toFixed(4)));
+    const finalScale = Math.min(requestedScale, maxFittingScaleH, maxFittingScaleW);
     const worldCenterY = (Number(proj.y) || 0) - 290 + stageH / 2;
-    const targetX = Math.round(-(Number(proj.x) || 0) * finalScale);
-    const targetY = Math.round(-worldCenterY * finalScale + 18);
+    const horizontalShift = Math.round((leftRailReserve - rightMarginReserve) / 2);
+    const targetX = Math.round(-(Number(proj.x) || 0) * finalScale + horizontalShift);
+    const targetY = Math.round(-worldCenterY * finalScale + 10);
     if (animate) {
       animateCanvasTo(targetX, targetY, finalScale, 420);
     } else {
@@ -774,8 +799,19 @@ function VideoStudioApp() {
       return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!el.isContentEditable;
     };
     const onKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key || "").toLowerCase() === "s") {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (String(e.key || "").toLowerCase() === "s" || e.code === "KeyS")
+      ) {
+        if (!activeWorkspaceIdRef.current) return;
         e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+        if (document.activeElement && String(document.activeElement.tagName || "").toUpperCase() === "VIDEO") {
+          try { document.activeElement.blur(); } catch {}
+        }
         if (!e.repeat && handleAddProjectNodeRef.current) {
           const list = projectsRef.current;
           const cur = list.find((p) => p.id === activeProjectIdRef.current) || list[0] || null;
@@ -825,11 +861,11 @@ function VideoStudioApp() {
       setContextMenu(null);
       setNodeCtxMenu(null);
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("mousedown", onGlobalClick);
     window.addEventListener("contextmenu", onGlobalClick, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("mousedown", onGlobalClick);
       window.removeEventListener("contextmenu", onGlobalClick, true);
     };
@@ -982,13 +1018,13 @@ function VideoStudioApp() {
       setDragMode(null);
       setDraggingProjectId(null);
       setAlignmentGuides({ vertical: null, horizontal: null });
-      if (meta && meta.mode === "node" && meta.moved && meta.fromVideoElement) {
+      if (meta && meta.mode === "node" && meta.fromVideoElement) {
         const suppressNextClick = (clickEv) => {
           clickEv.preventDefault();
           clickEv.stopPropagation();
         };
         window.addEventListener("click", suppressNextClick, { capture: true, once: true });
-        setTimeout(() => window.removeEventListener("click", suppressNextClick, { capture: true }), 120);
+        setTimeout(() => window.removeEventListener("click", suppressNextClick, { capture: true }), 180);
       }
       if (meta && meta.mode === "node" && meta.fromVideoCard && !meta.moved && meta.projectId) {
         const targetProj = projectsRef.current.find((p) => p.id === meta.projectId);
@@ -1009,6 +1045,9 @@ function VideoStudioApp() {
   };
 
   const startCanvasPan = (e) => {
+    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+      try { document.activeElement.blur(); } catch {}
+    }
     e.preventDefault();
     cancelCameraAnim();
     const cur = canvasViewRef.current;
@@ -1028,19 +1067,32 @@ function VideoStudioApp() {
     setShowCanvasHint(false);
     setHasSelectedCanvasNode(true);
     setActiveProjectId(proj.id);
+    bringProjectToFront(proj.id);
     if (e.target && e.target.closest && e.target.closest("button, a, input, select, textarea, [contenteditable='true']")) {
       return;
     }
+    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+      try { document.activeElement.blur(); } catch {}
+    }
     const videoEl = e.target && e.target.closest ? e.target.closest("video") : null;
     if (videoEl) {
+      const isFs = document.fullscreenElement === videoEl || document.webkitFullscreenElement === videoEl;
       const rect = videoEl.getBoundingClientRect();
-      const sc = canvasViewRef.current.scale || 1;
-      const controlsZoneH = Math.min(rect.height * 0.3, Math.max(44, 56 * sc));
+      const sc = isFs ? 1 : (canvasViewRef.current.scale || 1);
+      const controlsZoneH = isFs ? 76 : Math.min(rect.height * 0.3, Math.max(44, 56 * sc));
       if (rect.bottom - e.clientY <= controlsZoneH) {
-        if (fromVideoCard) {
+        if (fromVideoCard && !isFs) {
           setClickedProjectId(proj.id);
-          focusProjectInView(proj, sc || DEFAULT_CANVAS_SCALE, true);
         }
+        return;
+      }
+      if (isFs) {
+        const suppressFsClick = (clickEv) => {
+          clickEv.preventDefault();
+          clickEv.stopPropagation();
+        };
+        window.addEventListener("click", suppressFsClick, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", suppressFsClick, { capture: true }), 300);
         return;
       }
     }
@@ -1121,8 +1173,13 @@ function VideoStudioApp() {
       pos = findNonOverlappingPos(list, anchor);
     }
     const newProj = createCanvasProject(seq, pos, config);
-    setProjects((prev) => [...prev, newProj].sort((a, b) => a.seq - b.seq));
+    const nextProjects = [...list, newProj].sort((a, b) => a.seq - b.seq);
+    projectsRef.current = nextProjects;
+    activeProjectIdRef.current = newProj.id;
+    setProjects(nextProjects);
     setActiveProjectId(newProj.id);
+    setHasSelectedCanvasNode(true);
+    setClickedProjectId(newProj.id);
     setShowCanvasHint(false);
     setNewlyAddedProjectId(newProj.id);
     if (newlyAddedTimerRef.current) clearTimeout(newlyAddedTimerRef.current);
@@ -1492,7 +1549,8 @@ function VideoStudioApp() {
   const triggerUploadForProject = (projectId, kind) => {
     setActiveProjectId(projectId);
     uploadTargetProjectIdRef.current = projectId;
-    if (kind === "image") imageInputRef.current?.click();
+    if (kind === "media") mediaInputRef.current?.click();
+    else if (kind === "image") imageInputRef.current?.click();
     else if (kind === "video") videoInputRef.current?.click();
     else if (kind === "audio") audioInputRef.current?.click();
   };
@@ -1673,6 +1731,7 @@ function VideoStudioApp() {
     if (submittingProjectIdsRef.current.has(projectId)) return;
     const proj = projectsRef.current.find((p) => p.id === projectId);
     if (!proj || proj.submitting || hasActiveTaskForProject(projectId, proj)) return;
+    if (isProjectInputInsufficient(proj)) return;
     setActiveProjectId(projectId);
     setErrorMsg("");
     setInfoMsg("");
@@ -1844,7 +1903,7 @@ function VideoStudioApp() {
       });
       const groupKey = task.projectId || task.id;
       const remainingGroupTasks = tasks
-        .filter((t) => t.id !== task.id && (t.projectId || t.id) === groupKey)
+        .filter((t) => t.id !== task.id && (t.projectId || t.id) === groupKey && t.status !== "failed" && t.status !== "canceled")
         .sort((a, b) => (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0));
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       setProjects((prev) =>
@@ -1863,28 +1922,6 @@ function VideoStudioApp() {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  };
-
-  const handleSaveQuickPrompts = (nextList) => {
-    setQuickPrompts(nextList);
-    saveQuickPrompts(nextList);
-  };
-
-  const handleBookmarkPromptFromProject = (proj) => {
-    const clean = String(proj.prompt || "").trim();
-    if (!clean) {
-      setErrorMsg("当前提示词为空，无法存为常用提示词。");
-      return;
-    }
-    const exists = quickPrompts.some((q) => q.text.trim() === clean);
-    if (exists) {
-      setInfoMsg("该提示词已在常用提示词列表中。");
-      return;
-    }
-    const label = clean.replace(/\s+/g, " ").slice(0, 10) + (clean.length > 10 ? "…" : "");
-    const next = [{ id: `qp_${Date.now()}`, label, text: clean }, ...quickPrompts];
-    handleSaveQuickPrompts(next);
-    setInfoMsg(`已收藏常用提示词「${label}」，下次可一键导入。`);
   };
 
   const handleReferenceAssetsToProject = (assetItems, targetProjectId) => {
@@ -2089,6 +2126,17 @@ function VideoStudioApp() {
 
     // Hidden file inputs targeting whichever project node clicked upload
     h("input", {
+      ref: mediaInputRef,
+      type: "file",
+      accept: ".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.gif,.heic,.heif,video/mp4,video/quicktime,.mp4,.mov,audio/wav,audio/mpeg,audio/mp3,.wav,.mp3",
+      multiple: true,
+      style: { display: "none" },
+      onChange: (e) => {
+        handleMixedDropForProject(uploadTargetProjectIdRef.current || activeProject.id, e.target.files);
+        e.target.value = "";
+      }
+    }),
+    h("input", {
       ref: imageInputRef,
       type: "file",
       accept: ".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.gif,.heic,.heif",
@@ -2236,12 +2284,24 @@ function VideoStudioApp() {
               })(),
               onMouseDown: (e) => {
                 setContextMenu(null);
-                if (e.target === e.currentTarget) {
+                const isBlankCanvasClick =
+                  e.target === e.currentTarget ||
+                  !(
+                    e.target &&
+                    e.target.closest &&
+                    e.target.closest(
+                      ".sv-node-header, .sv-node-card, .sv-node-plus, .sv-dock-wrap, .sv-node-delete-confirm, .sv-canvas-hud-top, .sv-canvas-zoom-bar"
+                    )
+                  );
+                if (isBlankCanvasClick) {
+                  if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+                    try { document.activeElement.blur(); } catch {}
+                  }
                   setShowCanvasHint(true);
                   setClickedProjectId("");
                   setHasSelectedCanvasNode(false);
                 }
-                if (e.button === 1 || (e.button === 0 && e.target === e.currentTarget)) {
+                if (e.button === 1 || (e.button === 0 && isBlankCanvasClick)) {
                   startCanvasPan(e);
                 }
               },
@@ -2326,10 +2386,13 @@ function VideoStudioApp() {
                     }
                   })
                 : null,
-              projects.map((proj) =>
-                h(CanvasProjectNode, {
+              projects.map((proj) => {
+                const zPos = projectZOrder.indexOf(proj.id);
+                const stageZIndex = (zPos >= 0 ? zPos + 1 : 1) + (draggingProjectId === proj.id ? 20 : 0);
+                return h(CanvasProjectNode, {
                   key: proj.id,
                   proj,
+                  stageZIndex,
                   projectsCount: projects.length,
                   isSelectedProj: hasSelectedCanvasNode && proj.id === activeProject.id,
                   activeProjectId,
@@ -2342,7 +2405,6 @@ function VideoStudioApp() {
                   config,
                   concurrency,
                   videoModelOptions,
-                  quickPrompts,
                   openStackMap,
                   confirmDeleteStackTaskId,
                   renamingCanvasProjId,
@@ -2358,6 +2420,7 @@ function VideoStudioApp() {
                     e.preventDefault();
                     e.stopPropagation();
                     setActiveProjectId(targetProj.id);
+                    bringProjectToFront(targetProj.id);
                     setHasSelectedCanvasNode(true);
                     const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 150));
                     const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 96));
@@ -2374,6 +2437,7 @@ function VideoStudioApp() {
                   onUpdateProject: updateProject,
                   onSelectProject: (pid) => {
                     setActiveProjectId(pid);
+                    bringProjectToFront(pid);
                     setHasSelectedCanvasNode(true);
                   },
                   onOpenAssetsDrawer: () => openLeftDrawer("assets"),
@@ -2385,15 +2449,7 @@ function VideoStudioApp() {
                   onRetryTask: handleRetryTask,
                   onAddProjectNode: (anchor) => handleAddProjectNode(anchor),
                   onHideCanvasHint: () => setShowCanvasHint(false),
-                  onBookmarkPromptFromProject: handleBookmarkPromptFromProject,
-                  onOpenQuickPromptModal: () => setShowQuickPromptModal(true),
                   onTriggerUploadForProject: triggerUploadForProject,
-                  onQuotePromptToAgent: (targetProj) => {
-                    setActiveProjectId(targetProj.id);
-                    openPromptChat();
-                    setSyncedChatDraft({ seq: Date.now(), text: targetProj.prompt, mode: "append" });
-                    setInfoMsg(`已将「视频工程 ${targetProj.seq}」的提示词引用到创作 Agent 对话框。`);
-                  },
                   onOpenProjectPromptEditor: (targetProj) =>
                     setPromptEditorState({
                       mode: "project",
@@ -2415,8 +2471,8 @@ function VideoStudioApp() {
                     performDeleteProject(id);
                   },
                   onSetInfoMsg: setInfoMsg
-                })
-              )
+                });
+              })
             ),
 
             // Bottom-left Canvas Controls Bar
@@ -2511,17 +2567,6 @@ function VideoStudioApp() {
         setActiveProjectId(target.id);
         updateProject(target.id, { prompt: text });
         setInfoMsg(`已将修改后的提示词一键导入「视频工程 ${target.seq}」。`);
-      },
-      showQuickPromptModal,
-      quickPrompts,
-      onCloseQuickPromptModal: () => setShowQuickPromptModal(false),
-      onSaveQuickPrompts: handleSaveQuickPrompts,
-      onPickQuickPrompt: (text, targetId) => {
-        const tid = targetId || activeProject.id;
-        const target = projectsRef.current.find((p) => p.id === tid) || activeProject;
-        setActiveProjectId(target.id);
-        updateProject(target.id, { prompt: text });
-        setInfoMsg(`已将常用提示词一键导入到「视频工程 ${target.seq}」。`);
       },
       renderedSettings,
       config,

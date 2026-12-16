@@ -320,6 +320,25 @@ function SkillManagerModal({ skills, onClose, onUpdated, onEditSkill }) {
     }
   };
 
+  const handleTogglePin = async (sk) => {
+    if (!sk?.id || saving) return;
+    setSaving(true);
+    setErr("");
+    setOkMsg("");
+    try {
+      const res = await apiRequest(API.skills, {
+        method: "POST",
+        body: { action: "togglePin", id: sk.id }
+      });
+      onUpdated(res.skills || []);
+      setOkMsg(sk.pinned ? `已取消置顶：${sk.name}` : `已置顶 Skill：${sk.name}`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return h(
     "div",
     { className: "sv-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
@@ -436,10 +455,34 @@ function SkillManagerModal({ skills, onClose, onUpdated, onEditSkill }) {
         : h(
             "div",
             { className: "sv-skill-list-scroll" },
-            skills.map((sk) =>
+            sortSkillsList(skills).map((sk) =>
               h(
                 "div",
-                { key: sk.id, className: "sv-skill-item" },
+                { key: sk.id, className: `sv-skill-item${sk.pinned ? " pinned" : ""}` },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: `sv-skill-pin-btn${sk.pinned ? " pinned" : ""}`,
+                    disabled: saving,
+                    title: sk.pinned ? "取消置顶" : "置顶此 Skill",
+                    onClick: () => handleTogglePin(sk)
+                  },
+                  h(
+                    "svg",
+                    {
+                      width: 14,
+                      height: 14,
+                      viewBox: "0 0 16 16",
+                      fill: sk.pinned ? "currentColor" : "none",
+                      stroke: "currentColor",
+                      strokeWidth: 1.5,
+                      strokeLinecap: "round",
+                      strokeLinejoin: "round"
+                    },
+                    h("path", { d: "M9.8 2.2 13.8 6.2 12.4 7.6 11.4 7.1 8.8 9.7 9.5 11.4 8.4 12.5 5.9 10 2.5 13.5 6 10.1 3.5 7.6 4.6 6.5 6.3 7.2 8.9 4.6 8.4 3.6Z" })
+                  )
+                ),
                 h(
                   "div",
                   { style: { minWidth: 0, flex: 1 } },

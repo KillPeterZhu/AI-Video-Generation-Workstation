@@ -147,6 +147,15 @@ function readMediaDuration(file, kind) {
   });
 }
 
+function sanitizeMentionLabel(rawName, fallback = "素材") {
+  const base = String(rawName || fallback)
+    .replace(/\.[^.]+$/, "")
+    .replace(/[()]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return base || fallback;
+}
+
 function VideoPanelIcon({ size = 16 }) {
   return h(
     "svg",
