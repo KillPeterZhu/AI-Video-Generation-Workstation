@@ -77,6 +77,10 @@ function CanvasProjectNode({
     .sort((a, b) => (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0));
   const hasVideoStack = projHistoryTasks.length >= 2;
   const isStackOpen = hasVideoStack && Boolean(openStackMap[proj.id]);
+  const hasActiveProjectTask =
+    projHistoryTasks.some((t) => isTaskInProgress(t)) ||
+    (boundTask ? isTaskInProgress(boundTask) : false);
+  const isProjectGenerating = Boolean(proj.submitting) || hasActiveProjectTask;
 
   return h(
     "div",
@@ -867,16 +871,21 @@ function CanvasProjectNode({
                 "button",
                 {
                   type: "button",
-                  className: "sv-submit-pill",
-                  disabled: proj.submitting,
-                  title: `提交「视频工程 ${proj.seq}」至 Sand AI（需鼠标点击）`,
+                  className: `sv-submit-pill${isProjectGenerating ? " generating" : ""}`,
+                  disabled: isProjectGenerating,
+                  title: isProjectGenerating
+                    ? `「视频工程 ${proj.seq}」正在生成中，无法重复点击`
+                    : `提交「视频工程 ${proj.seq}」生成视频（需鼠标点击）`,
                   onKeyDown: (e) => {
                     if (e.key === "Enter" || e.key === " ") e.preventDefault();
                   },
-                  onClick: () => onGenerateForProject(proj.id)
+                  onClick: () => {
+                    if (isProjectGenerating) return;
+                    onGenerateForProject(proj.id);
+                  }
                 },
-                proj.submitting
-                  ? "提交中..."
+                isProjectGenerating
+                  ? "生成中..."
                   : concurrency.active >= concurrency.max
                     ? `⚡ 排队生成 (${concurrency.active}/${concurrency.max})`
                     : "⚡ 生成视频"

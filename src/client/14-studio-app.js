@@ -135,6 +135,11 @@ function VideoStudioApp() {
   const [showQuickPromptModal, setShowQuickPromptModal] = useState(false);
 
   const [tasks, setTasks] = useState([]);
+  const tasksRef = useRef(tasks);
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
+  const submittingProjectIdsRef = useRef(new Set());
   const [concurrency, setConcurrency] = useState({ active: 0, max: 5, waiting: 0 });
   const [errorMsg, setErrorMsg] = useState("");
   const [clickedProjectId, setClickedProjectId] = useState("");
@@ -1157,7 +1162,7 @@ function VideoStudioApp() {
   };
 
   const hasActiveTask = useMemo(
-    () => tasks.some((t) => STATUS_META[t.status]?.active),
+    () => tasks.some((t) => isTaskInProgress(t)),
     [tasks]
   );
 
@@ -1634,9 +1639,22 @@ function VideoStudioApp() {
     return null;
   };
 
+  const hasActiveTaskForProject = (projectId, projObj) => {
+    const bound = projObj?.taskId ? tasksRef.current.find((t) => t.id === projObj.taskId) : null;
+    const groupKey = projObj?.viewMode === "task" && bound ? (bound.projectId || bound.id) : projectId;
+    return tasksRef.current.some(
+      (t) =>
+        (t.projectId === projectId ||
+          (groupKey && (t.projectId || t.id) === groupKey) ||
+          (projObj?.taskId && t.id === projObj.taskId)) &&
+        isTaskInProgress(t)
+    );
+  };
+
   const handleGenerateForProject = async (projectId, opts = {}) => {
+    if (submittingProjectIdsRef.current.has(projectId)) return;
     const proj = projectsRef.current.find((p) => p.id === projectId);
-    if (!proj) return;
+    if (!proj || proj.submitting || hasActiveTaskForProject(projectId, proj)) return;
     setActiveProjectId(projectId);
     setErrorMsg("");
     setInfoMsg("");
@@ -1670,6 +1688,7 @@ function VideoStudioApp() {
         return;
       }
     }
+    submittingProjectIdsRef.current.add(projectId);
     updateProject(projectId, { submitting: true });
     try {
       const angleSummary = proj.productImages
@@ -1720,6 +1739,7 @@ function VideoStudioApp() {
         setConcurrency(res.concurrency);
       }
       if (res?.task) {
+        tasksRef.current = [res.task, ...tasksRef.current];
         setTasks((prev) => [res.task, ...prev]);
         setOpenStackMap((prev) => (prev[projectId] ? { ...prev, [projectId]: false } : prev));
         updateProject(projectId, {
@@ -1733,6 +1753,8 @@ function VideoStudioApp() {
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : String(e));
       updateProject(projectId, { submitting: false });
+    } finally {
+      submittingProjectIdsRef.current.delete(projectId);
     }
   };
 
@@ -1758,7 +1780,16 @@ function VideoStudioApp() {
   const handleRetryTask = async (task, targetProjectId = null, e = null) => {
     if (e) e.stopPropagation();
     if (!task || !task.id) return;
+    const pid = targetProjectId || task.projectId || activeProjectIdRef.current;
+    const proj = pid ? projectsRef.current.find((p) => p.id === pid) : null;
+    if (pid && (submittingProjectIdsRef.current.has(pid) || proj?.submitting || hasActiveTaskForProject(pid, proj))) {
+      return;
+    }
     setErrorMsg("");
+    if (pid) {
+      submittingProjectIdsRef.current.add(pid);
+      if (proj) updateProject(pid, { submitting: true });
+    }
     try {
       const res = await apiRequest(API.retryTask, {
         method: "POST",
@@ -1766,16 +1797,21 @@ function VideoStudioApp() {
       });
       if (res?.concurrency) setConcurrency(res.concurrency);
       if (res?.task) {
+        tasksRef.current = [res.task, ...tasksRef.current];
         setTasks((prev) => [res.task, ...prev]);
-        const pid = targetProjectId || activeProjectIdRef.current;
         if (pid) {
           setOpenStackMap((prev) => (prev[pid] ? { ...prev, [pid]: false } : prev));
-          updateProject(pid, { taskId: res.task.id, viewMode: "task" });
+          updateProject(pid, { taskId: res.task.id, viewMode: "task", submitting: false });
         }
         setInfoMsg(res.task.status === "waiting" ? "已重新加入等待队列，空闲后自动开始生成。" : "已重新提交视频生成。");
+      } else if (pid && proj) {
+        updateProject(pid, { submitting: false });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+      if (pid && proj) updateProject(pid, { submitting: false });
+    } finally {
+      if (pid) submittingProjectIdsRef.current.delete(pid);
     }
   };
 

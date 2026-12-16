@@ -188,6 +188,12 @@ const STATUS_META = {
   canceled: { label: "已取消", color: "#9ca3af", active: false }
 };
 
+function isTaskInProgress(task) {
+  if (!task || !task.status) return false;
+  const s = String(task.status).toLowerCase();
+  return s !== "succeeded" && s !== "failed" && s !== "canceled" && s !== "cancelled";
+}
+
 const MAX_CANVAS_PROJECTS = 10;
 const NODE_SPACING_X = 760;
 const QUICK_PROMPTS_STORAGE_KEY = "dsh-sandai-video-quick-prompts-v1";
