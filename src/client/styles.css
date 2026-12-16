@@ -1032,6 +1032,10 @@
   object-fit: contain;
   background: #000;
   display: block;
+  cursor: grab;
+}
+.sv-canvas-stage.dragging-node .sv-node-video {
+  cursor: grabbing;
 }
 .sv-node-video-foot {
   display: flex;

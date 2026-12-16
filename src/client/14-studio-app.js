@@ -982,6 +982,14 @@ function VideoStudioApp() {
       setDragMode(null);
       setDraggingProjectId(null);
       setAlignmentGuides({ vertical: null, horizontal: null });
+      if (meta && meta.mode === "node" && meta.moved && meta.fromVideoElement) {
+        const suppressNextClick = (clickEv) => {
+          clickEv.preventDefault();
+          clickEv.stopPropagation();
+        };
+        window.addEventListener("click", suppressNextClick, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", suppressNextClick, { capture: true }), 120);
+      }
       if (meta && meta.mode === "node" && meta.fromVideoCard && !meta.moved && meta.projectId) {
         const targetProj = projectsRef.current.find((p) => p.id === meta.projectId);
         if (targetProj) {
@@ -1020,12 +1028,21 @@ function VideoStudioApp() {
     setShowCanvasHint(false);
     setHasSelectedCanvasNode(true);
     setActiveProjectId(proj.id);
-    if (e.target && e.target.closest && e.target.closest("button, a, input, select, textarea, video, [contenteditable='true']")) {
-      if (fromVideoCard && e.target.closest("video")) {
-        setClickedProjectId(proj.id);
-        focusProjectInView(proj, canvasViewRef.current.scale || DEFAULT_CANVAS_SCALE, true);
-      }
+    if (e.target && e.target.closest && e.target.closest("button, a, input, select, textarea, [contenteditable='true']")) {
       return;
+    }
+    const videoEl = e.target && e.target.closest ? e.target.closest("video") : null;
+    if (videoEl) {
+      const rect = videoEl.getBoundingClientRect();
+      const sc = canvasViewRef.current.scale || 1;
+      const controlsZoneH = Math.min(rect.height * 0.3, Math.max(44, 56 * sc));
+      if (rect.bottom - e.clientY <= controlsZoneH) {
+        if (fromVideoCard) {
+          setClickedProjectId(proj.id);
+          focusProjectInView(proj, sc || DEFAULT_CANVAS_SCALE, true);
+        }
+        return;
+      }
     }
     e.preventDefault();
     e.stopPropagation();
@@ -1033,6 +1050,7 @@ function VideoStudioApp() {
       mode: "node",
       projectId: proj.id,
       fromVideoCard,
+      fromVideoElement: Boolean(videoEl),
       moved: false,
       startClientX: e.clientX,
       startClientY: e.clientY,
