@@ -1,0 +1,76 @@
+{
+  "name": "dsh-sandai-video",
+  "displayName": "Movies",
+  "version": "2.0.0",
+  "description": "运行在 DeepSeek Harness (DSH) 中的独立 AI 视频创作工作台插件（Movies）：支持自定义视频生成 API 接入与多模型切换，提供 9:16 首页工程大厅、独立工程分区存储、无限画布多节点并发生成、多模态素材库打组与编码校验、内置创作 Agent 滚动上下文压缩与 Skill 系统。",
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "icon.svg",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**/*.js",
+    "lib/agent-mascot.webp",
+    "assets/**/*",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.2-rc.3"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.2-rc.3",
+    "react": ">=18.2.0 <20"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check",
+    "test": "node scripts/build-client.mjs --check"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "video-generation",
+    "ai-video"
+  ],
+  "author": "KillPeterZhu",
+  "homepage": "https://github.com/KillPeterZhu/AI-Video-Generation-Workstation#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KillPeterZhu/AI-Video-Generation-Workstation.git"
+  },
+  "bugs": {
+    "url": "https://github.com/KillPeterZhu/AI-Video-Generation-Workstation/issues"
+  },
+  "license": "MIT"
+}
