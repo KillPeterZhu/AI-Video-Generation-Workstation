@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs & Packages
+*.log
+npm-debug.log*
+*.tgz
+*.zip
+
+# Local Secrets / Runtime Config
+.env
+.env.*
+config.json
